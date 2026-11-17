@@ -3939,7 +3939,7 @@ function AuthPortalView({ manager, onLoginSuccess, onRegisterSuccess }) {
                     : 'text-zinc-400 hover:text-zinc-200'
                   }`}
               >
-                Menu Login
+                Login
               </button>
               <button
                 type="button"
@@ -3952,7 +3952,7 @@ function AuthPortalView({ manager, onLoginSuccess, onRegisterSuccess }) {
                     : 'text-zinc-400 hover:text-zinc-200'
                   }`}
               >
-                Daftar Anggota Baru
+                Registrasi
               </button>
             </div>
           </div>
@@ -4358,7 +4358,7 @@ function OverviewDashboardView({
               onClick={() => onNavigate('reports')}
               className="px-4 py-2.5 rounded-xl bg-amber-400 hover:bg-amber-300 text-zinc-950 text-xs font-extrabold inline-flex items-center gap-1.5 shadow-lg transition-all"
             >
-              <ClipboardList className="w-4 h-4" />+ Report Pertemuan Pemuridan
+              <ClipboardList className="w-4 h-4" />+ Report Pemuridan
             </button>
           )}
           <button
@@ -4366,7 +4366,7 @@ function OverviewDashboardView({
             className="px-4 py-2.5 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-zinc-950 text-xs font-extrabold inline-flex items-center gap-1.5 shadow-lg transition-all"
           >
             <GitFork className="w-4 h-4" />
-            Pohon Pemuridan Saya
+            Pohon Pemuridan
           </button>
         </div>
       </div>
