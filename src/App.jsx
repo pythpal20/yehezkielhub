@@ -5,6 +5,7 @@ import {
   ShieldCheck,
   Award,
   Bell,
+  BellRing,
   Mail,
   CheckCircle,
   Clock,
@@ -47,7 +48,11 @@ import {
   Music,
   TrendingUp,
   TrendingDown,
-  Activity
+  Activity,
+  Smartphone,
+  Share,
+  PlusSquare,
+  Volume2
 } from 'lucide-react';
 import { initializeApp } from 'firebase/app';
 import {
@@ -71,6 +76,8 @@ import {
 const LOCAL_STORAGE_DB_KEY = 'yehezkielhub_clean_prod_v2';
 const LOCAL_STORAGE_SESSION_KEY = 'yehezkielhub_active_session_user_v2';
 const LOCAL_STORAGE_FIREBASE_CFG_KEY = 'yehezkielhub_custom_firebase_config_v2';
+const LOCAL_STORAGE_PUSH_CFG_KEY = 'yehezkielhub_webpush_config_v1';
+const LOCAL_STORAGE_PUSHED_IDS_KEY = 'yehezkielhub_pushed_notif_ids_v1';
 const CLOUD_DOC_ID = 'main_store_clean_v2';
 
 function resolveFirebaseConfig() {
@@ -190,7 +197,6 @@ const YEHEZKIEL_MINISTRY_LOGO_SVG = `<svg xmlns="http://www.w3.org/2000/svg" vie
     <path id="textArcRight" d="M 254 80 Q 350 132 458 146" />
   </defs>
 
-  <!-- Teks Melengkung YEHEZKIEL MINISTRY -->
   <text font-family="Georgia, 'Times New Roman', serif" font-size="34" font-weight="bold" fill="#ffffff" stroke="#111111" stroke-width="2.2" letter-spacing="2">
     <textPath href="#textArcLeft" startOffset="4%">YEHEZKIEL</textPath>
   </text>
@@ -198,33 +204,23 @@ const YEHEZKIEL_MINISTRY_LOGO_SVG = `<svg xmlns="http://www.w3.org/2000/svg" vie
     <textPath href="#textArcRight" startOffset="4%">MINISTRY</textPath>
   </text>
 
-  <!-- Aksen Garis Sayap Atas Perisai -->
   <path d="M 115 152 Q 185 138 242 98" fill="none" stroke="#111111" stroke-width="2.5"/>
   <path d="M 130 156 Q 190 142 245 104" fill="none" stroke="#111111" stroke-width="1.5"/>
   <path d="M 385 152 Q 315 138 258 98" fill="none" stroke="#111111" stroke-width="2.5"/>
   <path d="M 370 156 Q 310 142 255 104" fill="none" stroke="#111111" stroke-width="1.5"/>
 
-  <!-- Bingkai Perisai Luar (Outer Shield) -->
   <path d="M 52 158 Q 165 154 250 112 Q 335 154 448 158 C 450 285 402 385 250 472 C 98 385 50 285 52 158 Z" fill="#ffffff" stroke="#111111" stroke-width="5" stroke-linejoin="round"/>
   <path d="M 56 162 Q 165 158 250 117 Q 335 158 444 162 C 446 282 400 380 250 466 C 100 380 54 282 56 162 Z" fill="none" stroke="#111111" stroke-width="1.6"/>
-
-  <!-- Bingkai Perisai Dalam (Inner Shield) -->
   <path d="M 80 182 Q 175 176 250 138 Q 325 176 420 182 C 420 282 378 366 250 442 C 122 366 80 282 80 182 Z" fill="#ffffff" stroke="#111111" stroke-width="3.5" stroke-linejoin="round"/>
 
-  <!-- Ornamen Sudut Bawah Perisai -->
   <line x1="162" y1="416" x2="225" y2="456" stroke="#111111" stroke-width="5"/>
   <line x1="338" y1="416" x2="275" y2="456" stroke="#111111" stroke-width="5"/>
-
-  <!-- Garis Horizon Tengah -->
   <line x1="108" y1="316" x2="392" y2="316" stroke="#111111" stroke-width="4"/>
 
-  <!-- Pasukan Tulang Kering (Yehezkiel 37) - Sisi Kiri -->
   <g stroke="#111111" stroke-width="1.5" fill="#ffffff">
-    <!-- Baris Belakang Kiri -->
     <circle cx="156" cy="182" r="7"/><circle cx="176" cy="182" r="7"/><circle cx="196" cy="182" r="7"/>
     <circle cx="144" cy="198" r="7.5"/><circle cx="165" cy="198" r="7.5"/><circle cx="186" cy="198" r="7.5"/><circle cx="206" cy="198" r="7.5"/>
     <circle cx="132" cy="215" r="8"/><circle cx="154" cy="215" r="8"/><circle cx="176" cy="215" r="8"/><circle cx="198" cy="215" r="8"/>
-    <!-- Baris Depan Kiri (Kerangka Berdiri) -->
     <g transform="translate(106, 232)">
       <circle cx="12" cy="6" r="8.5"/>
       <line x1="12" y1="15" x2="12" y2="44" stroke-width="2.5"/>
@@ -248,13 +244,10 @@ const YEHEZKIEL_MINISTRY_LOGO_SVG = `<svg xmlns="http://www.w3.org/2000/svg" vie
     </g>
   </g>
 
-  <!-- Pasukan Tulang Kering (Yehezkiel 37) - Sisi Kanan -->
   <g stroke="#111111" stroke-width="1.5" fill="#ffffff">
-    <!-- Baris Belakang Kanan -->
     <circle cx="304" cy="182" r="7"/><circle cx="324" cy="182" r="7"/><circle cx="344" cy="182" r="7"/>
     <circle cx="294" cy="198" r="7.5"/><circle cx="314" cy="198" r="7.5"/><circle cx="335" cy="198" r="7.5"/><circle cx="356" cy="198" r="7.5"/>
     <circle cx="302" cy="215" r="8"/><circle cx="324" cy="215" r="8"/><circle cx="346" cy="215" r="8"/><circle cx="368" cy="215" r="8"/>
-    <!-- Baris Depan Kanan (Kerangka Berdiri) -->
     <g transform="translate(310, 232)">
       <circle cx="12" cy="6" r="8.5"/>
       <line x1="12" y1="15" x2="12" y2="44" stroke-width="2.5"/>
@@ -278,30 +271,23 @@ const YEHEZKIEL_MINISTRY_LOGO_SVG = `<svg xmlns="http://www.w3.org/2000/svg" vie
     </g>
   </g>
 
-  <!-- Pedang Diagonal di Belakang Bahu Kanan Figur Utama -->
   <g stroke="#111111" stroke-width="2.5" fill="#ffffff">
     <path d="M 272 206 L 302 162 L 312 170 L 282 214 Z" fill="#e4e4e7"/>
     <path d="M 264 196 L 296 220 L 291 227 L 259 203 Z" fill="#111111"/>
   </g>
 
-  <!-- Figur Utama Tengah (Prajurit / Nabi Yehezkiel) -->
   <g stroke="#111111" stroke-width="2.4" fill="#ffffff">
-    <!-- Ketopong / Mahkota -->
     <path d="M 228 190 Q 250 176 272 190 L 270 214 Q 250 222 230 214 Z" fill="#f4f4f5"/>
     <line x1="236" y1="196" x2="264" y2="196"/>
     <line x1="250" y1="178" x2="250" y2="230" stroke-width="3"/>
-    <!-- Pelindung Bahu & Dada (Armor) -->
     <path d="M 192 252 Q 212 224 250 232 Q 288 224 308 252 Q 294 282 250 292 Q 206 282 192 252 Z" fill="#ffffff" stroke-width="3"/>
     <path d="M 204 248 Q 250 278 296 248" fill="none" stroke-width="4"/>
     <line x1="250" y1="232" x2="250" y2="318" stroke-width="4"/>
-    <!-- Jubah Tengah & Siluet Hitam -->
     <path d="M 230 315 Q 250 298 272 315 Q 282 342 264 362 Q 250 350 232 362 Q 220 340 230 315 Z" fill="#111111"/>
-    <!-- Pilar Bawah & Jaring Akar -->
     <path d="M 218 290 L 208 395 M 282 290 L 292 395" fill="none" stroke-width="2.5"/>
     <polygon points="250,390 274,412 250,435 226,412" fill="#e4e4e7" stroke="#111111" stroke-width="2"/>
   </g>
 
-  <!-- Tahun 19 97 -->
   <text x="190" y="366" font-family="Georgia, 'Times New Roman', serif" font-size="38" font-weight="bold" fill="#ffffff" stroke="#111111" stroke-width="2" text-anchor="middle" transform="rotate(-12 190 356)">19</text>
   <text x="312" y="366" font-family="Georgia, 'Times New Roman', serif" font-size="38" font-weight="bold" fill="#ffffff" stroke="#111111" stroke-width="2" text-anchor="middle" transform="rotate(12 312 356)">97</text>
 </svg>`;
@@ -401,6 +387,18 @@ function downloadCsvFile(filename, headers, rows) {
   URL.revokeObjectURL(url);
 }
 
+function downloadTextFile(filename, content, mimeType = 'text/plain;charset=utf-8') {
+  const blob = new Blob([content], { type: mimeType });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = filename;
+  document.body.appendChild(a);
+  a.click();
+  document.body.removeChild(a);
+  URL.revokeObjectURL(url);
+}
+
 function getOffsetDateISO(daysOffset = 0) {
   const d = new Date();
   d.setDate(d.getDate() + daysOffset);
@@ -487,6 +485,323 @@ function generatePosterSvgDataUrl({
   </svg>`;
 
   return `data:image/svg+xml;utf8,${encodeURIComponent(svg)}`;
+}
+
+// ============================================================================
+// 1B. SERVICE WORKER, PWA & WEB PUSH NOTIFICATION ENGINE (ANDROID & iOS)
+// ============================================================================
+
+class WebPushNotificationService {
+  constructor() {
+    this.swRegistration = null;
+    this.vapidPublicKey = '';
+    this.pushedNotifIds = new Set();
+    this.loadSavedState();
+  }
+
+  loadSavedState() {
+    try {
+      const cfg = localStorage.getItem(LOCAL_STORAGE_PUSH_CFG_KEY);
+      if (cfg) {
+        const parsed = JSON.parse(cfg);
+        this.vapidPublicKey = parsed.vapidPublicKey || '';
+      }
+      const pushedRaw = localStorage.getItem(LOCAL_STORAGE_PUSHED_IDS_KEY);
+      if (pushedRaw) {
+        const arr = JSON.parse(pushedRaw);
+        if (Array.isArray(arr)) {
+          this.pushedNotifIds = new Set(arr);
+        }
+      }
+    } catch {
+      // ignore storage errors
+    }
+  }
+
+  saveVapidPublicKey(keyStr) {
+    this.vapidPublicKey = String(keyStr || '').trim();
+    try {
+      localStorage.setItem(
+        LOCAL_STORAGE_PUSH_CFG_KEY,
+        JSON.stringify({ vapidPublicKey: this.vapidPublicKey })
+      );
+    } catch {
+      // ignore
+    }
+  }
+
+  markIdAsPushed(notifId) {
+    if (!notifId) return;
+    this.pushedNotifIds.add(notifId);
+    try {
+      const recent = Array.from(this.pushedNotifIds).slice(-150);
+      localStorage.setItem(LOCAL_STORAGE_PUSHED_IDS_KEY, JSON.stringify(recent));
+    } catch {
+      // ignore
+    }
+  }
+
+  getDevicePushStatus() {
+    if (typeof window === 'undefined' || typeof navigator === 'undefined') {
+      return {
+        isSupported: false,
+        isIOS: false,
+        isAndroid: false,
+        isStandalonePWA: false,
+        needsIOSHomeScreen: false,
+        permission: 'denied',
+        platformLabel: 'Unknown'
+      };
+    }
+
+    const ua = navigator.userAgent || '';
+    const isIOS =
+      /iPad|iPhone|iPod/.test(ua) ||
+      (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+    const isAndroid = /Android/i.test(ua);
+    const isStandalonePWA =
+      (window.matchMedia &&
+        window.matchMedia('(display-mode: standalone)').matches) ||
+      window.navigator.standalone === true;
+
+    const isSupported = 'Notification' in window;
+    const permission = isSupported ? Notification.permission : 'denied';
+    const needsIOSHomeScreen = isIOS && !isStandalonePWA;
+
+    let platformLabel = 'Browser Desktop (Windows / Mac)';
+    if (isIOS) {
+      platformLabel = isStandalonePWA
+        ? 'iPhone / iPad (PWA Home Screen)'
+        : 'iPhone / iPad (Safari Browser)';
+    } else if (isAndroid) {
+      platformLabel = isStandalonePWA
+        ? 'Android (Installed Web App)'
+        : 'Android Browser (Chrome / Edge)';
+    }
+
+    return {
+      isSupported,
+      isIOS,
+      isAndroid,
+      isStandalonePWA,
+      needsIOSHomeScreen,
+      permission,
+      platformLabel
+    };
+  }
+
+  urlBase64ToUint8Array(base64String) {
+    const padding = '='.repeat((4 - (base64String.length % 4)) % 4);
+    const base64 = (base64String + padding)
+      .replace(/-/g, '+')
+      .replace(/_/g, '/');
+    const rawData = window.atob(base64);
+    const outputArray = new Uint8Array(rawData.length);
+    for (let i = 0; i < rawData.length; ++i) {
+      outputArray[i] = rawData.charCodeAt(i);
+    }
+    return outputArray;
+  }
+
+  async registerServiceWorkerIfAvailable() {
+    if (typeof navigator === 'undefined' || !('serviceWorker' in navigator)) {
+      return null;
+    }
+    try {
+      const reg = await navigator.serviceWorker.register('/sw.js');
+      this.swRegistration = reg;
+      return reg;
+    } catch {
+      // Di environment preview lokal tanpa /sw.js, tetap lanjut dengan Web Notification API
+      return null;
+    }
+  }
+
+  async enablePushOnThisDevice(member) {
+    const status = this.getDevicePushStatus();
+    if (status.needsIOSHomeScreen) {
+      throw new Error(
+        'Khusus iPhone/iPad (iOS): Ketuk tombol Share (Bagikan) di Safari lalu pilih "Add to Home Screen" (Tambah ke Layar Utama), kemudian buka YehezkielHub dari layar utama untuk mengaktifkan Push Notification.'
+      );
+    }
+    if (!status.isSupported) {
+      throw new Error(
+        'Browser pada perangkat ini belum mendukung API Web Push Notification.'
+      );
+    }
+
+    const permissionResult = await Notification.requestPermission();
+    if (permissionResult !== 'granted') {
+      throw new Error(
+        'Izin notifikasi ditolak atau diblokir oleh pengaturan browser. Silakan izinkan notifikasi di Pengaturan Situs browser Anda.'
+      );
+    }
+
+    const swReg = await this.registerServiceWorkerIfAvailable();
+    let pushSubscriptionJson = null;
+
+    if (swReg && swReg.pushManager && this.vapidPublicKey) {
+      try {
+        const sub = await swReg.pushManager.subscribe({
+          userVisibleOnly: true,
+          applicationServerKey: this.urlBase64ToUint8Array(this.vapidPublicKey)
+        });
+        pushSubscriptionJson = sub.toJSON();
+      } catch (err) {
+        console.warn('VAPID PushManager subscription skipped:', err.message);
+      }
+    }
+
+    await this.dispatchNativeSystemNotification({
+      title: 'YehezkielHub • Push Notification Aktif!',
+      body: `Shalom ${member.fullName}, perangkat (${status.platformLabel}) siap menerima notifikasi jadwal pelayanan, validasi & pengumuman.`,
+      tag: `welcome-push-${Date.now()}`
+    });
+
+    return {
+      permission: permissionResult,
+      platformLabel: status.platformLabel,
+      pushSubscription: pushSubscriptionJson
+    };
+  }
+
+  async dispatchNativeSystemNotification({
+    title,
+    body,
+    tag = 'yehezkielhub-notif'
+  }) {
+    if (typeof window === 'undefined' || !('Notification' in window)) return;
+    if (Notification.permission !== 'granted') return;
+
+    const options = {
+      body,
+      icon: '/logo.jpg',
+      badge: '/logo.jpg',
+      tag,
+      renotify: true,
+      vibrate: [200, 100, 200],
+      data: { url: window.location.origin }
+    };
+
+    try {
+      const reg =
+        this.swRegistration ||
+        ('serviceWorker' in navigator
+          ? await navigator.serviceWorker.getRegistration()
+          : null);
+      if (reg && typeof reg.showNotification === 'function') {
+        await reg.showNotification(title, options);
+        return;
+      }
+    } catch {
+      // Fallback ke window.Notification
+    }
+
+    try {
+      const n = new Notification(title, options);
+      n.onclick = () => {
+        window.focus();
+        n.close();
+      };
+    } catch {
+      // ignore if blocked by OS focus mode
+    }
+  }
+
+  generatePwaManifestCode() {
+    return JSON.stringify(
+      {
+        name: 'YehezkielHub — Yehezkiel Ministry 1997',
+        short_name: 'YehezkielHub',
+        description:
+          'Sistem Manajemen Persekutuan, Pemuridan, Pengurus & Acara Yehezkiel Ministry 1997',
+        start_url: '/',
+        scope: '/',
+        display: 'standalone',
+        orientation: 'portrait',
+        background_color: '#09090b',
+        theme_color: '#09090b',
+        icons: [
+          {
+            src: '/logo.jpg',
+            sizes: '192x192',
+            type: 'image/jpeg',
+            purpose: 'any maskable'
+          },
+          {
+            src: '/logo.jpg',
+            sizes: '512x512',
+            type: 'image/jpeg',
+            purpose: 'any maskable'
+          }
+        ]
+      },
+      null,
+      2
+    );
+  }
+
+  generateServiceWorkerCode() {
+    return `// ============================================================================
+// public/sw.js — Service Worker Background Web Push YehezkielHub (Android & iOS)
+// ============================================================================
+
+self.addEventListener('install', (event) => {
+  self.skipWaiting();
+});
+
+self.addEventListener('activate', (event) => {
+  event.waitUntil(self.clients.claim());
+});
+
+// Menerima Push Notification dari Server meskipun browser sedang ditutup total
+self.addEventListener('push', (event) => {
+  let payload = {
+    title: 'YehezkielHub',
+    body: 'Anda memiliki pembaruan notifikasi baru dari persekutuan.',
+    url: '/'
+  };
+
+  if (event.data) {
+    try {
+      payload = { ...payload, ...event.data.json() };
+    } catch {
+      payload.body = event.data.text();
+    }
+  }
+
+  const options = {
+    body: payload.body,
+    icon: '/logo.jpg',
+    badge: '/logo.jpg',
+    vibrate: [200, 100, 200],
+    tag: payload.tag || 'yehezkielhub-bg-push',
+    renotify: true,
+    data: { url: payload.url || '/' }
+  };
+
+  event.waitUntil(self.registration.showNotification(payload.title, options));
+});
+
+// Membuka aplikasi YehezkielHub saat notifikasi layar kunci diketuk pengguna
+self.addEventListener('notificationclick', (event) => {
+  event.notification.close();
+  const targetUrl = event.notification.data?.url || '/';
+  event.waitUntil(
+    self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then((clientList) => {
+      for (const client of clientList) {
+        if ('focus' in client) {
+          return client.focus();
+        }
+      }
+      if (self.clients.openWindow) {
+        return self.clients.openWindow(targetUrl);
+      }
+    })
+  );
+});
+`;
+  }
 }
 
 // ============================================================================
@@ -699,9 +1014,6 @@ class Member {
     return this;
   }
 
-  /**
-   * Menghitung progres kurikulum buku pemuridan (BDK-1 s/d PK-3) untuk anggota ini.
-   */
   getCurriculumProgress(allReports = []) {
     const coreBooks = ['BDK-1', 'BDK-2', 'BDK-3', 'PK-1', 'PK-2', 'PK-3'];
     const attendedReports = allReports.filter((r) =>
@@ -745,9 +1057,6 @@ class Member {
     };
   }
 
-  /**
-   * Mengevaluasi kesehatan keaktifan kelompok pemuridan bagi Pemurid.
-   */
   getDiscipleshipHealthStatus(allMembers = [], allReports = []) {
     const mentees = this.getDirectMentees(allMembers);
     if (mentees.length === 0) {
@@ -1021,7 +1330,7 @@ class EventAttendance {
     memberName,
     memberRegNumber = '',
     campus = '',
-    status = 'RSVP', // 'RSVP' | 'HADIR'
+    status = 'RSVP',
     rsvpAt = new Date().toISOString(),
     checkedInAt = null
   }) {
@@ -1702,6 +2011,7 @@ class FellowshipManager {
     this.isCloudConnected = false;
     this.lastCloudSyncISO = null;
     this.authService = new AuthService(this);
+    this.pushService = new WebPushNotificationService();
   }
 
   setCloudPersistenceHandler(handlerFn) {
@@ -1816,8 +2126,9 @@ class FellowshipManager {
         this.authService.activeSession =
           this.authService.jwtService.issueTokenPair(currentUser);
       } catch {
-        // Biarkan jika token sedang sengaja diuji tampered
+        // ignore
       }
+      this.dispatchOsPushForUnreadNotifications(currentUser.id);
     }
 
     this.isCloudConnected = true;
@@ -1826,8 +2137,24 @@ class FellowshipManager {
   }
 
   /**
-   * Reset bersih seluruh data dan hanya menyisakan akun Leader aktif.
+   * Mengirimkan OS / Browser Push Notification secara otomatis untuk setiap notifikasi baru
+   * milik pengguna yang sedang login.
    */
+  dispatchOsPushForUnreadNotifications(userId) {
+    if (!userId || !this.pushService) return;
+    const unread = this.getUnreadNotificationsForUser(userId);
+    unread.forEach((n) => {
+      if (!this.pushService.pushedNotifIds.has(n.id)) {
+        this.pushService.markIdAsPushed(n.id);
+        this.pushService.dispatchNativeSystemNotification({
+          title: `YehezkielHub • ${n.subject}`,
+          body: n.message,
+          tag: n.id
+        });
+      }
+    });
+  }
+
   resetToCleanLeaderOnly(actorId) {
     const jwtClaims = this.verifyProtectedApiRequest(
       'POST',
@@ -1863,7 +2190,6 @@ class FellowshipManager {
 
   persistToCloud() {
     const serialized = this.serializeForCloud();
-    // Selalu simpan salinan permanen ke localStorage browser terlebih dahulu
     try {
       localStorage.setItem(LOCAL_STORAGE_DB_KEY, JSON.stringify(serialized));
     } catch (e) {
@@ -1880,6 +2206,10 @@ class FellowshipManager {
   }
 
   notify(shouldSyncCloud = true) {
+    const currentUser = this.authService.getCurrentUser();
+    if (currentUser) {
+      this.dispatchOsPushForUnreadNotifications(currentUser.id);
+    }
     if (shouldSyncCloud) {
       this.persistToCloud();
     }
@@ -1910,10 +2240,6 @@ class FellowshipManager {
     return this.members.find((m) => m.isSecretary()) || null;
   }
 
-  /**
-   * Mengambil daftar anggota aktif yang berulang tahun pada bulan tertentu (1-12),
-   * diurutkan dari tanggal paling awal (tanggal 1 s/d 31).
-   */
   getBirthdaysInMonth(targetMonth1To12 = new Date().getMonth() + 1) {
     return this.getApprovedMembers()
       .map((member) => {
@@ -2063,9 +2389,6 @@ class FellowshipManager {
     return { member: target, notification: notif };
   }
 
-  /**
-   * HAPUS ANGGOTA (KHUSUS LEADER) PADA MODUL DIREKTORI & PENGURUS
-   */
   deleteMember(actorId, targetMemberId) {
     const jwtClaims = this.verifyProtectedApiRequest(
       'DELETE',
@@ -2084,7 +2407,6 @@ class FellowshipManager {
       throw new Error('Akun Leader utama tidak dapat dihapus.');
     }
 
-    // Jika anggota yang dihapus adalah pembimbing bagi anggota lain, alihkan pembimbing ke Leader
     this.members = this.members
       .filter((m) => m.id !== targetMemberId)
       .map((m) => {
@@ -2097,7 +2419,6 @@ class FellowshipManager {
         return m;
       });
 
-    // Bersihkan permohonan ubah pembimbing dan daftar hadir laporan pemuridan terkait
     this.mentorChangeRequests = this.mentorChangeRequests.filter(
       (req) =>
         req.memberId !== targetMemberId &&
@@ -2342,7 +2663,7 @@ class FellowshipManager {
     return { member: target, notification: notif };
   }
 
-  // --- 3. MANAJEMEN DIVISI (INSERT, UPDATE, DELETE KHUSUS LEADER) ---
+  // --- 3. MANAJEMEN DIVISI ---
   getAllDivisions() {
     return [...this.divisions];
   }
@@ -2460,7 +2781,7 @@ class FellowshipManager {
     return target;
   }
 
-  // --- 4. PEMBERIAN & PENCABUTAN AKSES SEKRETARIS & JABATAN PENGURUS OLEH LEADER ---
+  // --- 4. PEMBERIAN & PENCABUTAN AKSES SEKRETARIS & JABATAN PENGURUS ---
   grantSecretaryAccess(actorId, targetMemberId, note = '') {
     const jwtClaims = this.verifyProtectedApiRequest(
       'POST',
@@ -2611,7 +2932,7 @@ class FellowshipManager {
     return { viewer, upline, downline };
   }
 
-  // --- 6. LAPORAN PERTEMUAN PEMURIDAN (DISCIPLESHIP REPORT) ---
+  // --- 6. LAPORAN PERTEMUAN PEMURIDAN ---
   createDiscipleshipReport(
     actorId,
     {
@@ -2675,7 +2996,7 @@ class FellowshipManager {
       .sort((a, b) => new Date(b.meetingDate) - new Date(a.meetingDate));
   }
 
-  // --- 7. MODUL MANAJEMEN EVENT / ACARA & OTORISASI KOORD. DIVISI ---
+  // --- 7. MODUL MANAJEMEN EVENT / ACARA ---
   getDivisionCoordinators() {
     return this.members.filter((m) => m.isDivisionCoordinator());
   }
@@ -2895,7 +3216,6 @@ class FellowshipManager {
     return comment;
   }
 
-  // --- 8. PRESENSI ACARA (RSVP & CHECK-IN) & JADWAL PELAYAN IBADAH (MINISTRY ROSTER) ---
   rsvpOrCheckInEvent(actorId, eventId, mode = 'RSVP') {
     const jwtClaims = this.verifyProtectedApiRequest(
       'POST',
@@ -3015,7 +3335,7 @@ class FellowshipManager {
     return target;
   }
 
-  // --- 9. DINDING POKOK DOA & KESAKSIAN (PRAYER WALL) ---
+  // --- 9. DINDING POKOK DOA & KESAKSIAN ---
   createPrayerRequest(
     actorId,
     { title, content, visibility = PRAYER_VISIBILITY.PUBLIC }
@@ -3150,7 +3470,7 @@ class FellowshipManager {
     });
   }
 
-  // --- 10. MODUL KAS & PERSEMBAHAN (BENDAHARA & LEADER) ---
+  // --- 10. MODUL KAS & PERSEMBAHAN ---
   getTreasurer() {
     return this.members.find((m) => m.isTreasurer()) || null;
   }
@@ -3364,7 +3684,6 @@ function createInitialSystem() {
     sequenceCounter: 1
   });
 
-  // Langsung pulihkan data dari localStorage secara sinkron saat aplikasi pertama kali dibuat
   try {
     const fallbackKeys = [
       LOCAL_STORAGE_DB_KEY,
@@ -3917,6 +4236,7 @@ function OverviewDashboardView({
   const visiblePrayers = manager.getVisiblePrayerRequestsForUser(
     currentUser.id
   );
+  const pushStatus = manager.pushService.getDevicePushStatus();
 
   const now = new Date();
   const currentMonthNumber = now.getMonth() + 1;
@@ -3963,6 +4283,34 @@ function OverviewDashboardView({
 
   return (
     <div className="space-y-6">
+      {/* Banner Pintas Aktivasi Push Notification HP (jika belum aktif) */}
+      {pushStatus.permission !== 'granted' && (
+        <div className="bg-indigo-950/50 border border-indigo-500/40 rounded-2xl p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs">
+          <div className="flex items-start sm:items-center gap-3">
+            <div className="w-9 h-9 rounded-xl bg-indigo-600/30 border border-indigo-500/40 flex items-center justify-center text-indigo-300 shrink-0">
+              <BellRing className="w-4 h-4" />
+            </div>
+            <div>
+              <p className="font-extrabold text-white">
+                Aktifkan Push Notification di Browser HP (Android / iOS)
+              </p>
+              <p className="text-zinc-300 mt-0.5">
+                {pushStatus.needsIOSHomeScreen
+                  ? 'Terdeteksi iPhone/iPad: Ketuk ikon Share → "Add to Home Screen" terlebih dahulu agar notifikasi muncul di layar kunci.'
+                  : 'Terima pemberitahuan jadwal pelayanan, validasi akun & pengumuman acara secara real-time di HP Anda.'}
+              </p>
+            </div>
+          </div>
+          <button
+            type="button"
+            onClick={() => onNavigate('notifications')}
+            className="px-4 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white font-extrabold shrink-0 self-start sm:self-auto"
+          >
+            Atur Push Notification HP
+          </button>
+        </div>
+      )}
+
       {/* Banner Sambutan */}
       <div className="bg-gradient-to-r from-zinc-900 via-indigo-950/60 to-zinc-900 rounded-3xl p-6 border border-zinc-800 text-white shadow-xl flex flex-col lg:flex-row lg:items-center justify-between gap-4">
         <div className="space-y-2">
@@ -4115,7 +4463,7 @@ function OverviewDashboardView({
         )}
       </div>
 
-      {/* SECTION ULANG TAHUN BULAN BERJALAN (DIURUTKAN DARI TANGGAL PALING AWAL) */}
+      {/* SECTION ULANG TAHUN BULAN BERJALAN */}
       <div className="bg-zinc-900/90 rounded-3xl border border-zinc-800 p-5 sm:p-6 shadow-lg space-y-4">
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-zinc-800 pb-4">
           <div className="flex items-start gap-3">
@@ -4225,7 +4573,7 @@ function OverviewDashboardView({
         )}
       </div>
 
-      {/* SECTION BARU: TRACKER KURIKULUM BUKU (BDK-1 s/d PK-3) & INDIKATOR KESEHATAN PEMURIDAN */}
+      {/* TRACKER KURIKULUM BUKU & INDIKATOR KESEHATAN PEMURIDAN */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
         <div className="lg:col-span-8 bg-zinc-900/90 rounded-3xl border border-zinc-800 p-5 sm:p-6 shadow-lg space-y-4">
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 border-b border-zinc-800 pb-3">
@@ -4279,7 +4627,6 @@ function OverviewDashboardView({
           </div>
         </div>
 
-        {/* Kartu Indikator Keaktifan Pemuridan & Pintasan Komunitas */}
         <div className="lg:col-span-4 bg-zinc-900/90 rounded-3xl border border-zinc-800 p-5 sm:p-6 shadow-lg flex flex-col justify-between gap-4">
           <div className="space-y-3">
             <span className="text-[11px] font-extrabold uppercase tracking-wider text-amber-400 block">
@@ -4351,7 +4698,7 @@ function OverviewDashboardView({
         </div>
       </div>
 
-      {/* SECTION 1: DAFTAR EVENT / ACARA PERSEKUTUAN + RSVP/PRESENSI + PELAYAN + KOMENTAR */}
+      {/* SECTION 1: DAFTAR EVENT / ACARA PERSEKUTUAN */}
       <div className="bg-zinc-900/90 rounded-3xl border border-zinc-800 p-5 sm:p-6 shadow-lg space-y-5">
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-zinc-800 pb-4">
           <div>
@@ -4444,7 +4791,6 @@ function OverviewDashboardView({
                       </p>
                     )}
 
-                    {/* Jadwal Pelayan Ibadah (Ministry Roster) */}
                     {ev.serviceRoster?.length > 0 && (
                       <div className="p-3 rounded-2xl bg-indigo-950/25 border border-indigo-500/30 space-y-1.5">
                         <span className="text-[10px] font-extrabold uppercase tracking-wider text-indigo-300 flex items-center gap-1">
@@ -4467,7 +4813,6 @@ function OverviewDashboardView({
                       </div>
                     )}
 
-                    {/* Presensi Kehadiran Acara: RSVP & Check-In */}
                     {(() => {
                       const myAtt = ev.attendances?.find(
                         (a) => a.memberId === currentUser.id
@@ -4544,7 +4889,7 @@ function OverviewDashboardView({
                   </div>
                 </div>
 
-                {/* Komentar Anggota pada Event */}
+                {/* Komentar Anggota */}
                 <div className="p-4 bg-zinc-900/80 border-t border-zinc-800 space-y-3">
                   <div className="flex items-center justify-between text-xs">
                     <span className="font-extrabold text-zinc-200 flex items-center gap-1.5">
@@ -4647,7 +4992,7 @@ function OverviewDashboardView({
         </div>
       )}
 
-      {/* SECTION 2: DATA PERTEMUAN PEMURIDAN YANG BERKAITAN DENGAN ANGGOTA INI SAJA */}
+      {/* SECTION 2: RIWAYAT PERTEMUAN PEMURIDAN PERSONAL */}
       <div className="bg-zinc-900/90 rounded-3xl border border-zinc-800 p-5 sm:p-6 shadow-lg space-y-4">
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-zinc-800 pb-4">
           <div>
@@ -4737,7 +5082,7 @@ function OverviewDashboardView({
 }
 
 /**
- * VIEW MODUL MANAJEMEN EVENT / ACARA (INSERT, UPDATE, DELETE)
+ * VIEW MODUL MANAJEMEN EVENT / ACARA
  */
 function EventManagementView({
   manager,
@@ -4842,7 +5187,6 @@ function EventManagementView({
         </div>
       )}
 
-      {/* Panel Leader: Memberi / Mencabut Akses Modul Acara ke Koordinator Divisi */}
       {isLeader && (
         <div className="bg-zinc-900/90 rounded-3xl border border-indigo-500/30 p-6 shadow-md space-y-4">
           <h2 className="text-base font-extrabold text-white">
@@ -5072,7 +5416,6 @@ function EventManagementView({
                       <p className="text-zinc-400">📍 {ev.location}</p>
                     </div>
 
-                    {/* Panel Penugasan Pelayan Ibadah (Ministry Roster) */}
                     <div className="p-3 rounded-2xl bg-zinc-950 border border-zinc-800 space-y-2">
                       <div className="flex items-center justify-between">
                         <span className="text-[11px] font-extrabold text-amber-400 flex items-center gap-1">
@@ -5241,7 +5584,6 @@ function EventManagementView({
         </div>
       )}
 
-      {/* Modal Edit Event */}
       {editingEvent && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 backdrop-blur-sm p-4">
           <form
@@ -5316,7 +5658,7 @@ function EventManagementView({
 }
 
 /**
- * VIEW MODUL LAPORAN PERTEMUAN PEMURIDAN (DISCIPLESHIP REPORT)
+ * VIEW MODUL LAPORAN PERTEMUAN PEMURIDAN
  */
 function DiscipleshipReportView({ manager, currentUser, onReportCreated }) {
   const approvedMembers = manager.getApprovedMembers();
@@ -5422,7 +5764,7 @@ function DiscipleshipReportView({ manager, currentUser, onReportCreated }) {
         )}
       </div>
 
-      {/* Monitoring Keaktifan Kelompok Pemuridan (Discipleship Health Alert) — Khusus Leader & Sekretaris */}
+      {/* Monitoring Keaktifan Kelompok Pemuridan — Khusus Leader & Sekretaris */}
       {currentUser.canValidate() && allDisciplers.length > 0 && (
         <div className="bg-zinc-900 rounded-3xl border border-zinc-800 p-6 space-y-3">
           <h2 className="text-sm font-extrabold text-white flex items-center gap-2">
@@ -5707,7 +6049,6 @@ function DiscipleshipTreeView({ manager, currentUser }) {
         </p>
       </div>
 
-      {/* Tahap 1: Jalur Pembimbing ke Atas (Upline) */}
       <div className="bg-zinc-900 rounded-3xl border border-zinc-800 p-6 space-y-3">
         <h2 className="text-xs font-extrabold uppercase tracking-wider text-indigo-400">
           1. Garis Pembimbing Rohani di Atas Anda (Upline)
@@ -5727,7 +6068,6 @@ function DiscipleshipTreeView({ manager, currentUser }) {
         </div>
       </div>
 
-      {/* Tahap 2: Titik Pusat (Diri Sendiri) */}
       <div className="bg-gradient-to-r from-emerald-950 via-teal-950 to-zinc-900 rounded-3xl p-6 border border-emerald-500/40 text-white shadow-lg">
         <span className="text-[10px] font-extrabold uppercase tracking-wider text-emerald-400">
           2. Posisi Anda Saat Ini (Titik Pusat)
@@ -5739,7 +6079,6 @@ function DiscipleshipTreeView({ manager, currentUser }) {
         </p>
       </div>
 
-      {/* Tahap 3: Jaringan Anak Murid di Bawah Anda (Downline) */}
       <div className="bg-zinc-900 rounded-3xl border border-zinc-800 p-6 space-y-3">
         <h2 className="text-xs font-extrabold uppercase tracking-wider text-emerald-400">
           3. Cabang Anak Murid Binaan di Bawah Anda (Downline)
@@ -6152,7 +6491,6 @@ function MemberDirectoryView({
       </div>
 
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
-        {/* Daftar Anggota */}
         <div className="lg:col-span-7 grid grid-cols-1 sm:grid-cols-2 gap-3.5">
           {filtered.map((m) => {
             const isSelected = selectedMember?.id === m.id;
@@ -6209,7 +6547,6 @@ function MemberDirectoryView({
           })}
         </div>
 
-        {/* Panel Detail & Kontrol Leader/Sekretaris */}
         {selectedMember && (
           <div className="lg:col-span-5 bg-zinc-900 rounded-3xl border border-zinc-800 p-6 space-y-5 text-xs sticky top-6">
             <div className="border-b border-zinc-800 pb-4 space-y-2">
@@ -6269,7 +6606,6 @@ function MemberDirectoryView({
               </div>
             </div>
 
-            {/* Kontrol Leader: Beri / Hapus Akses Sekretaris & Ubah Jabatan */}
             {currentUser.isLeader() && !selectedMember.isLeader() && (
               <div className="p-4 rounded-2xl bg-zinc-950 border border-zinc-800 space-y-3">
                 <h3 className="font-extrabold text-amber-400 flex items-center gap-1.5">
@@ -6379,7 +6715,6 @@ function MemberDirectoryView({
               </div>
             )}
 
-            {/* Kontrol Leader / Sekretaris: Ubah Pembimbing Secara Langsung */}
             {currentUser.canValidate() && (
               <div className="p-4 rounded-2xl bg-zinc-950 border border-zinc-800 space-y-3">
                 <h3 className="font-extrabold text-emerald-400">
@@ -6432,7 +6767,6 @@ function MemberDirectoryView({
         )}
       </div>
 
-      {/* Modal Konfirmasi Hapus Anggota (Khusus Leader) */}
       {confirmDeleteMember && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 backdrop-blur-sm p-4">
           <div className="bg-zinc-900 border border-zinc-700 rounded-3xl max-w-md w-full p-6 space-y-4 shadow-2xl text-xs">
@@ -6483,7 +6817,7 @@ function MemberDirectoryView({
 }
 
 /**
- * VIEW DINDING POKOK DOA & KESAKSIAN (PRAYER WALL)
+ * VIEW DINDING POKOK DOA & KESAKSIAN
  */
 function PrayerWallView({ manager, currentUser, onToast }) {
   const visiblePrayers = manager.getVisiblePrayerRequestsForUser(
@@ -6625,8 +6959,9 @@ function PrayerWallView({ manager, currentUser, onToast }) {
                       )}
                     </div>
                     <span className="text-[11px] text-zinc-400">
-                      Oleh <strong className="text-zinc-200">{p.memberName}</strong> •{' '}
-                      {formatDateTimeID(p.createdAt)}
+                      Oleh{' '}
+                      <strong className="text-zinc-200">{p.memberName}</strong>{' '}
+                      • {formatDateTimeID(p.createdAt)}
                     </span>
                   </div>
 
@@ -6652,7 +6987,9 @@ function PrayerWallView({ manager, currentUser, onToast }) {
                           : 'bg-zinc-800 hover:bg-zinc-700 text-zinc-200'
                         }`}
                     >
-                      <span>🙏 Saya Ikut Mendoakan ({p.supporterIds.length})</span>
+                      <span>
+                        🙏 Saya Ikut Mendoakan ({p.supporterIds.length})
+                      </span>
                     </button>
 
                     {isOwnerOrLeader && !p.isAnswered && (
@@ -6677,7 +7014,9 @@ function PrayerWallView({ manager, currentUser, onToast }) {
                               p.id,
                               testimonyInputs[p.id]
                             );
-                            onToast('Puji Tuhan! Pokok doa ditandai telah dijawab.');
+                            onToast(
+                              'Puji Tuhan! Pokok doa ditandai telah dijawab.'
+                            );
                           }}
                           className="px-3 py-1.5 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-zinc-950 font-extrabold shrink-0"
                         >
@@ -6697,7 +7036,7 @@ function PrayerWallView({ manager, currentUser, onToast }) {
 }
 
 /**
- * VIEW MODUL KAS & PERSEMBAHAN (AKSES KHUSUS BENDAHARA & LEADER)
+ * VIEW MODUL KAS & PERSEMBAHAN
  */
 function FinanceManagementView({
   manager,
@@ -6749,12 +7088,12 @@ function FinanceManagementView({
           Kas, Persembahan Ibadah Raya & Pengeluaran Divisi
         </h1>
         <p className="text-xs text-zinc-400 mt-1">
-          Dikelola secara transparan oleh <strong className="text-white">Bendahara</strong> dan{' '}
+          Dikelola secara transparan oleh{' '}
+          <strong className="text-white">Bendahara</strong> dan{' '}
           <strong className="text-amber-300">Leader</strong>.
         </p>
       </div>
 
-      {/* Ringkasan Saldo */}
       <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
         <div className="bg-zinc-900 p-5 rounded-2xl border border-zinc-800 flex items-center justify-between">
           <div>
@@ -6791,7 +7130,6 @@ function FinanceManagementView({
         </div>
       </div>
 
-      {/* Otoritas Leader: Menunjuk Bendahara */}
       {currentUser.isLeader() && (
         <div className="bg-zinc-900 rounded-3xl border border-indigo-500/30 p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4 text-xs">
           <div>
@@ -7033,7 +7371,7 @@ function FinanceManagementView({
 }
 
 /**
- * VIEW MANAJEMEN DIVISI (INSERT, UPDATE, DELETE KHUSUS LEADER)
+ * VIEW MANAJEMEN DIVISI
  */
 function DivisionManagementView({ manager, currentUser, onSaved }) {
   const divisions = manager.getAllDivisions();
@@ -7255,7 +7593,7 @@ function DivisionManagementView({ manager, currentUser, onSaved }) {
 }
 
 /**
- * VIEW PUSAT VALIDASI (PENDAFTARAN ANGGOTA BARU & PENGAJUAN UBAH PEMBIMBING)
+ * VIEW PUSAT VALIDASI
  */
 function ValidationQueueView({ manager, currentUser, onValidated }) {
   const pendingMembers = manager.getPendingMembers();
@@ -7373,7 +7711,9 @@ function ValidationQueueView({ manager, currentUser, onValidated }) {
                     )}
                   </span>
                 </p>
-                <p className="italic text-zinc-400">&ldquo;{req.reason}&rdquo;</p>
+                <p className="italic text-zinc-400">
+                  &ldquo;{req.reason}&rdquo;
+                </p>
                 <div className="flex gap-2 pt-2">
                   <button
                     onClick={() => {
@@ -7414,7 +7754,326 @@ function ValidationQueueView({ manager, currentUser, onValidated }) {
 }
 
 /**
- * VIEW DATABASE CLOUD & KEAMANAN BACKEND API (SECURE JWT INSPECTOR)
+ * VIEW PUSAT NOTIFIKASI, EMAIL & PENGATURAN PUSH NOTIFICATION HP (ANDROID / iOS PWA)
+ */
+function NotificationCenterView({ manager, currentUser, onToast }) {
+  const userNotifs = manager.getNotificationsForUser(currentUser.id);
+  const unreadNotifs = manager.getUnreadNotificationsForUser(currentUser.id);
+  const [openedNotifIds, setOpenedNotifIds] = useState({});
+  const [pushStatus, setPushStatus] = useState(() =>
+    manager.pushService.getDevicePushStatus()
+  );
+  const [vapidInput, setVapidInput] = useState(
+    () => manager.pushService.vapidPublicKey || ''
+  );
+  const [showPwaSetup, setShowPwaSetup] = useState(false);
+
+  const refreshStatus = () => {
+    setPushStatus(manager.pushService.getDevicePushStatus());
+  };
+
+  const handleEnablePush = async () => {
+    try {
+      const res = await manager.pushService.enablePushOnThisDevice(currentUser);
+      refreshStatus();
+      onToast(`Push Notification berhasil diaktifkan di ${res.platformLabel}!`);
+    } catch (err) {
+      refreshStatus();
+      onToast(err.message);
+    }
+  };
+
+  const handleTestPush = async () => {
+    if (Notification.permission !== 'granted') {
+      await handleEnablePush();
+      return;
+    }
+    await manager.pushService.dispatchNativeSystemNotification({
+      title: 'YehezkielHub • Tes Notifikasi HP',
+      body: `Halo ${currentUser.fullName}, notifikasi sistem layar kunci berjalan normal!`,
+      tag: `test-push-${Date.now()}`
+    });
+    onToast('Notifikasi uji coba dikirim ke bilah notifikasi perangkat Anda!');
+  };
+
+  return (
+    <div className="space-y-6">
+      {/* PANEL AKTIVASI WEB PUSH NOTIFICATION UNTUK BROWSER HP ANDROID & iOS */}
+      <div className="bg-gradient-to-br from-zinc-900 via-indigo-950/35 to-zinc-900 rounded-3xl border border-indigo-500/35 p-6 shadow-xl space-y-4">
+        <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4 border-b border-zinc-800 pb-4">
+          <div className="flex items-start gap-3.5">
+            <div className="w-12 h-12 rounded-2xl bg-indigo-600/25 border border-indigo-500/40 flex items-center justify-center text-indigo-300 shrink-0">
+              <Smartphone className="w-6 h-6" />
+            </div>
+            <div>
+              <div className="flex flex-wrap items-center gap-2">
+                <span className="text-[11px] font-extrabold uppercase tracking-wider text-indigo-400">
+                  Mobile & Desktop Web Push Notification
+                </span>
+                <span
+                  className={`px-2.5 py-0.5 rounded-full text-[10px] font-extrabold ${pushStatus.permission === 'granted'
+                      ? 'bg-emerald-500 text-zinc-950'
+                      : pushStatus.permission === 'denied'
+                        ? 'bg-rose-500 text-white'
+                        : 'bg-amber-400 text-zinc-950'
+                    }`}
+                >
+                  {pushStatus.permission === 'granted'
+                    ? 'AKTIF DI PERANGKAT INI'
+                    : pushStatus.permission === 'denied'
+                      ? 'DIBLOKIR BROWSER'
+                      : 'BELUM DIAKTIFKAN'}
+                </span>
+              </div>
+              <h2 className="text-lg font-extrabold text-white mt-1">
+                Notifikasi Layar Kunci HP (Android & iOS) Tanpa Membuka Browser
+              </h2>
+              <p className="text-xs text-zinc-400 mt-0.5">
+                Perangkat terdeteksi:{' '}
+                <strong className="text-zinc-200">
+                  {pushStatus.platformLabel}
+                </strong>
+              </p>
+            </div>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2 shrink-0">
+            <button
+              type="button"
+              onClick={handleEnablePush}
+              className="px-4 py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-extrabold inline-flex items-center gap-1.5 shadow-lg"
+            >
+              <BellRing className="w-4 h-4" />
+              <span>
+                {pushStatus.permission === 'granted'
+                  ? 'Perbarui Izin Perangkat'
+                  : 'Aktifkan Push Notification HP'}
+              </span>
+            </button>
+            <button
+              type="button"
+              onClick={handleTestPush}
+              className="px-4 py-2.5 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-zinc-950 text-xs font-extrabold inline-flex items-center gap-1.5"
+            >
+              <Volume2 className="w-4 h-4" />
+              <span>Kirim Tes Notifikasi</span>
+            </button>
+            {currentUser.isLeader() && (
+              <button
+                type="button"
+                onClick={() => setShowPwaSetup(!showPwaSetup)}
+                className="px-3.5 py-2.5 rounded-xl bg-zinc-800 hover:bg-zinc-700 text-zinc-200 text-xs font-bold"
+              >
+                {showPwaSetup
+                  ? 'Tutup Setup PWA / VAPID'
+                  : 'Setup File PWA & VAPID (Leader)'}
+              </button>
+            )}
+          </div>
+        </div>
+
+        {/* Panduan Langkah Khusus iPhone (iOS) vs Android */}
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-3 text-xs">
+          <div className="p-3.5 rounded-2xl bg-zinc-950/90 border border-zinc-800 space-y-1">
+            <span className="font-extrabold text-emerald-400 flex items-center gap-1.5">
+              <Smartphone className="w-3.5 h-3.5" />
+              Pengguna HP Android (Chrome / Edge / Samsung Internet)
+            </span>
+            <p className="text-zinc-300 leading-relaxed">
+              Cukup klik tombol <strong>Aktifkan Push Notification HP</strong>{' '}
+              di atas lalu pilih <strong>Izinkan (Allow)</strong>. Notifikasi
+              akan langsung muncul di bilah atas HP Android sekalipun aplikasi
+              browser ditutup.
+            </p>
+          </div>
+          <div
+            className={`p-3.5 rounded-2xl border space-y-1 ${pushStatus.needsIOSHomeScreen
+                ? 'bg-amber-500/15 border-amber-400 text-amber-100'
+                : 'bg-zinc-950/90 border-zinc-800 text-zinc-300'
+              }`}
+          >
+            <span className="font-extrabold text-amber-300 flex items-center gap-1.5">
+              <Share className="w-3.5 h-3.5" />
+              Pengguna iPhone / iPad (iOS 16.4 ke atas)
+            </span>
+            <p className="leading-relaxed">
+              Kebijakan Apple mewajibkan aplikasi web ditambahkan ke Layar
+              Utama dulu: ketuk ikon <strong className="text-white">Share (Kotak Panah Atas)</strong>{' '}
+              di Safari &rarr; pilih{' '}
+              <strong className="text-white inline-flex items-center gap-1">
+                <PlusSquare className="w-3 h-3" /> Add to Home Screen
+              </strong>
+              , lalu buka ikon <strong>YehezkielHub</strong> dari Home Screen
+              dan tekan tombol aktifkan notifikasi.
+            </p>
+          </div>
+        </div>
+
+        {/* Drawer Konfigurasi File PWA (manifest.json, sw.js & FCM VAPID Key) khusus Leader */}
+        {currentUser.isLeader() && showPwaSetup && (
+          <div className="p-4 rounded-2xl bg-zinc-950 border border-zinc-800 space-y-4 text-xs">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+              <div>
+                <h3 className="font-extrabold text-white">
+                  File Background Service Worker (<code>public/sw.js</code>) &
+                  PWA Manifest (<code>public/manifest.json</code>)
+                </h3>
+                <p className="text-zinc-400 mt-0.5">
+                  Letakkan kedua file ini di folder <code>public/</code>{' '}
+                  project Vite Anda sebelum deploy ke Vercel agar notifikasi
+                  berjalan penuh di latar belakang saat browser ditutup.
+                </p>
+              </div>
+              <div className="flex flex-wrap gap-2 shrink-0">
+                <button
+                  type="button"
+                  onClick={() => {
+                    downloadTextFile(
+                      'manifest.json',
+                      manager.pushService.generatePwaManifestCode(),
+                      'application/json'
+                    );
+                    onToast('File manifest.json berhasil di-download!');
+                  }}
+                  className="px-3 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white font-bold inline-flex items-center gap-1.5"
+                >
+                  <Download className="w-3.5 h-3.5" />
+                  <span>Download manifest.json</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    downloadTextFile(
+                      'sw.js',
+                      manager.pushService.generateServiceWorkerCode(),
+                      'application/javascript'
+                    );
+                    onToast('File sw.js berhasil di-download!');
+                  }}
+                  className="px-3 py-2 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-zinc-950 font-extrabold inline-flex items-center gap-1.5"
+                >
+                  <Download className="w-3.5 h-3.5" />
+                  <span>Download sw.js</span>
+                </button>
+              </div>
+            </div>
+
+            <div className="flex flex-col sm:flex-row gap-2">
+              <input
+                type="text"
+                value={vapidInput}
+                onChange={(e) => setVapidInput(e.target.value)}
+                placeholder="Tempelkan Web Push VAPID Public Key dari Firebase Cloud Messaging (opsional)..."
+                className="flex-1 px-3.5 py-2 rounded-xl bg-zinc-900 border border-zinc-700 text-zinc-100 font-mono text-[11px]"
+              />
+              <button
+                type="button"
+                onClick={() => {
+                  manager.pushService.saveVapidPublicKey(vapidInput);
+                  onToast('VAPID Public Key berhasil disimpan!');
+                }}
+                className="px-4 py-2 rounded-xl bg-amber-400 hover:bg-amber-300 text-zinc-950 font-extrabold shrink-0"
+              >
+                Simpan VAPID Key
+              </button>
+            </div>
+          </div>
+        )}
+      </div>
+
+      {/* KOTAK MASUK NOTIFIKASI AKUN & SALINAN EMAIL */}
+      <div className="bg-zinc-900 rounded-3xl border border-zinc-800 p-6 space-y-4">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-zinc-800 pb-4">
+          <div>
+            <h2 className="text-lg font-extrabold text-white">
+              Kotak Masuk Notifikasi Akun & Salinan Email ({userNotifs.length})
+            </h2>
+            <p className="text-xs text-zinc-400 mt-0.5">
+              Klik pada item notifikasi untuk membuka rincian email. Notifikasi
+              yang sudah dibuka otomatis mengurangi angka notifikasi di pojok
+              kanan atas.
+            </p>
+          </div>
+          {unreadNotifs.length > 0 && (
+            <button
+              type="button"
+              onClick={() => {
+                manager.markAllNotificationsAsRead(currentUser.id);
+                onToast('Semua notifikasi telah ditandai sudah dibaca.');
+              }}
+              className="px-3.5 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-extrabold inline-flex items-center gap-1.5 self-start sm:self-auto shrink-0 transition-colors"
+            >
+              <CheckCircle className="w-3.5 h-3.5" />
+              <span>Tandai Semua Dibaca ({unreadNotifs.length})</span>
+            </button>
+          )}
+        </div>
+
+        {userNotifs.length === 0 ? (
+          <p className="text-xs text-zinc-500">
+            Belum ada notifikasi untuk akun Anda.
+          </p>
+        ) : (
+          <div className="space-y-3">
+            {userNotifs.map((n) => {
+              const isExpanded = Boolean(openedNotifIds[n.id]) || n.isRead;
+              return (
+                <div
+                  key={n.id}
+                  onClick={() => {
+                    setOpenedNotifIds((prev) => ({
+                      ...prev,
+                      [n.id]: !prev[n.id]
+                    }));
+                    if (!n.isRead) {
+                      manager.markNotificationAsRead(currentUser.id, n.id);
+                    }
+                  }}
+                  className={`p-4 rounded-2xl border cursor-pointer transition-all space-y-2 text-xs ${!n.isRead
+                      ? 'border-amber-500/50 bg-indigo-950/25 hover:bg-indigo-950/40 shadow-md'
+                      : 'border-zinc-800 bg-zinc-950/70 hover:border-zinc-700'
+                    }`}
+                >
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div className="flex items-center gap-2">
+                      {!n.isRead ? (
+                        <span className="px-2 py-0.5 rounded-full bg-amber-400 text-zinc-950 font-extrabold text-[10px]">
+                          BARU • Klik untuk Buka
+                        </span>
+                      ) : (
+                        <span className="px-2 py-0.5 rounded-full bg-zinc-800 text-zinc-400 font-semibold text-[10px]">
+                          Sudah Dibaca
+                        </span>
+                      )}
+                      <span
+                        className={`font-extrabold ${!n.isRead ? 'text-amber-300' : 'text-indigo-400'
+                          }`}
+                      >
+                        {n.subject}
+                      </span>
+                    </div>
+                    <span className="text-zinc-500">
+                      {formatDateTimeID(n.createdAt)}
+                    </span>
+                  </div>
+                  <p className="text-zinc-300">{n.message}</p>
+                  {isExpanded && (
+                    <pre className="p-3.5 rounded-xl bg-zinc-900 border border-zinc-800 text-zinc-300 font-mono text-[11px] whitespace-pre-wrap mt-2">
+                      {n.emailBody}
+                    </pre>
+                  )}
+                </div>
+              );
+            })}
+          </div>
+        )}
+      </div>
+    </div>
+  );
+}
+
+/**
+ * VIEW DATABASE CLOUD & KEAMANAN BACKEND API
  */
 function DatabaseAndJwtSecurityView({ manager, currentUser, onToast }) {
   const session = manager.authService.activeSession;
@@ -7452,7 +8111,9 @@ function DatabaseAndJwtSecurityView({ manager, currentUser, onToast }) {
       try {
         const parsed = JSON.parse(String(reader.result || '{}'));
         if (!Array.isArray(parsed.members) || parsed.members.length === 0) {
-          throw new Error('Format file JSON tidak valid (tabel members kosong).');
+          throw new Error(
+            'Format file JSON tidak valid (tabel members kosong).'
+          );
         }
         manager.hydrateFromCloud(parsed);
         manager.persistToCloud();
@@ -7662,7 +8323,6 @@ app.post('/api/v1/auth/login', async (req, res) => {
         </div>
       </div>
 
-      {/* Panel Koneksi Cloud Firebase Firestore Permanen */}
       <form
         onSubmit={handleSaveFirebaseConfig}
         className="bg-zinc-900 rounded-3xl border border-indigo-500/30 p-6 space-y-3 text-xs"
@@ -7678,8 +8338,9 @@ app.post('/api/v1/auth/login', async (req, res) => {
             </h2>
             <p className="text-zinc-400 mt-0.5">
               Tempelkan objek JSON <code>firebaseConfig</code> dari{' '}
-              <strong>console.firebase.google.com</strong> (Project Settings &rarr;
-              Web App) di bawah ini jika ingin menyimpan data langsung di Cloud.
+              <strong>console.firebase.google.com</strong> (Project Settings
+              &rarr; Web App) di bawah ini jika ingin menyimpan data langsung di
+              Cloud.
             </p>
           </div>
           <button
@@ -7898,13 +8559,22 @@ export default function App() {
   const [mobileSidebarOpen, setMobileSidebarOpen] = useState(false);
   const [toast, setToast] = useState(null);
   const [modalData, setModalData] = useState(null);
-  const [openedNotifIds, setOpenedNotifIds] = useState({});
 
   useEffect(() => {
     document.documentElement.classList.add('dark');
     document.title = 'YehezkielHub — Yehezkiel Ministry 1997';
 
-    // Ganti otomatis favicon bawaan Vite (/vite.svg) dengan Logo YehezkielHub
+    // Daftarkan Service Worker jika tersedia di production build
+    manager.pushService.registerServiceWorkerIfAvailable();
+
+    // Sisipkan manifest link otomatis
+    if (!document.querySelector("link[rel='manifest']")) {
+      const manifestLink = document.createElement('link');
+      manifestLink.rel = 'manifest';
+      manifestLink.href = '/manifest.json';
+      document.head.appendChild(manifestLink);
+    }
+
     const applyFavicon = (hrefUrl, mimeType = 'image/svg+xml') => {
       const existingIcons = document.querySelectorAll(
         "link[rel='icon'], link[rel='shortcut icon'], link[rel='apple-touch-icon']"
@@ -7923,7 +8593,6 @@ export default function App() {
       document.head.appendChild(appleIcon);
     };
 
-    // Set langsung ke SVG Logo Yehezkiel Ministry 1997 (dan cek jika ada /logo.jpg di folder public)
     applyFavicon(DEFAULT_YEHEZKIEL_LOGO_URL, 'image/svg+xml');
     const probeImg = new Image();
     probeImg.onload = () => applyFavicon('/logo.jpg', 'image/jpeg');
@@ -7958,7 +8627,7 @@ export default function App() {
       script.async = true;
       document.head.appendChild(script);
     }
-  }, []);
+  }, [manager]);
 
   useEffect(() => {
     if (!auth) {
@@ -8050,7 +8719,7 @@ export default function App() {
 
   const showToast = (msg) => {
     setToast(msg);
-    setTimeout(() => setToast(null), 3500);
+    setTimeout(() => setToast(null), 4000);
   };
 
   const currentUser = manager.authService.getCurrentUser();
@@ -8106,7 +8775,6 @@ export default function App() {
   const pendingTotal =
     manager.getPendingMembers().length +
     manager.getPendingMentorChangeRequests().length;
-  const userNotifs = manager.getNotificationsForUser(currentUser.id);
   const unreadNotifs = manager.getUnreadNotificationsForUser(currentUser.id);
 
   const navItems = [
@@ -8193,7 +8861,7 @@ export default function App() {
       : []),
     {
       id: 'notifications',
-      label: 'Notifikasi & Email',
+      label: 'Notifikasi & Push HP',
       icon: Bell,
       badge: unreadNotifs.length,
       group: 'SISTEM'
@@ -8472,105 +9140,18 @@ export default function App() {
           )}
 
           {activeMenu === 'notifications' && (
-            <div className="bg-zinc-900 rounded-3xl border border-zinc-800 p-6 space-y-4">
-              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-zinc-800 pb-4">
-                <div>
-                  <h2 className="text-lg font-extrabold text-white">
-                    Kotak Masuk Notifikasi Akun & Salinan Email (
-                    {userNotifs.length})
-                  </h2>
-                  <p className="text-xs text-zinc-400 mt-0.5">
-                    Klik pada item notifikasi untuk membuka rincian email.
-                    Notifikasi yang sudah dibuka otomatis mengurangi angka
-                    notifikasi di pojok kanan atas.
-                  </p>
-                </div>
-                {unreadNotifs.length > 0 && (
-                  <button
-                    type="button"
-                    onClick={() => {
-                      manager.markAllNotificationsAsRead(currentUser.id);
-                      showToast('Semua notifikasi telah ditandai sudah dibaca.');
-                    }}
-                    className="px-3.5 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-extrabold inline-flex items-center gap-1.5 self-start sm:self-auto shrink-0 transition-colors"
-                  >
-                    <CheckCircle className="w-3.5 h-3.5" />
-                    <span>
-                      Tandai Semua Dibaca ({unreadNotifs.length})
-                    </span>
-                  </button>
-                )}
-              </div>
-
-              {userNotifs.length === 0 ? (
-                <p className="text-xs text-zinc-500">
-                  Belum ada notifikasi untuk akun Anda.
-                </p>
-              ) : (
-                <div className="space-y-3">
-                  {userNotifs.map((n) => {
-                    const isExpanded = Boolean(openedNotifIds[n.id]) || n.isRead;
-                    return (
-                      <div
-                        key={n.id}
-                        onClick={() => {
-                          setOpenedNotifIds((prev) => ({
-                            ...prev,
-                            [n.id]: !prev[n.id]
-                          }));
-                          if (!n.isRead) {
-                            manager.markNotificationAsRead(
-                              currentUser.id,
-                              n.id
-                            );
-                          }
-                        }}
-                        className={`p-4 rounded-2xl border cursor-pointer transition-all space-y-2 text-xs ${!n.isRead
-                            ? 'border-amber-500/50 bg-indigo-950/25 hover:bg-indigo-950/40 shadow-md'
-                            : 'border-zinc-800 bg-zinc-950/70 hover:border-zinc-700'
-                          }`}
-                      >
-                        <div className="flex flex-wrap items-center justify-between gap-2">
-                          <div className="flex items-center gap-2">
-                            {!n.isRead ? (
-                              <span className="px-2 py-0.5 rounded-full bg-amber-400 text-zinc-950 font-extrabold text-[10px]">
-                                BARU • Klik untuk Buka
-                              </span>
-                            ) : (
-                              <span className="px-2 py-0.5 rounded-full bg-zinc-800 text-zinc-400 font-semibold text-[10px]">
-                                Sudah Dibaca
-                              </span>
-                            )}
-                            <span
-                              className={`font-extrabold ${!n.isRead ? 'text-amber-300' : 'text-indigo-400'
-                                }`}
-                            >
-                              {n.subject}
-                            </span>
-                          </div>
-                          <span className="text-zinc-500">
-                            {formatDateTimeID(n.createdAt)}
-                          </span>
-                        </div>
-                        <p className="text-zinc-300">{n.message}</p>
-                        {isExpanded && (
-                          <pre className="p-3.5 rounded-xl bg-zinc-900 border border-zinc-800 text-zinc-300 font-mono text-[11px] whitespace-pre-wrap mt-2">
-                            {n.emailBody}
-                          </pre>
-                        )}
-                      </div>
-                    );
-                  })}
-                </div>
-              )}
-            </div>
+            <NotificationCenterView
+              manager={manager}
+              currentUser={currentUser}
+              onToast={showToast}
+            />
           )}
         </main>
       </div>
 
       {toast && (
-        <div className="fixed bottom-5 right-5 z-50 px-4 py-3 rounded-2xl bg-zinc-900 border border-zinc-700 text-white text-xs font-bold shadow-2xl flex items-center gap-2">
-          <CheckCircle className="w-4 h-4 text-emerald-400" />
+        <div className="fixed bottom-5 right-5 z-50 px-4 py-3 rounded-2xl bg-zinc-900 border border-zinc-700 text-white text-xs font-bold shadow-2xl flex items-center gap-2 max-w-md">
+          <CheckCircle className="w-4 h-4 text-emerald-400 shrink-0" />
           <span>{toast}</span>
         </div>
       )}
