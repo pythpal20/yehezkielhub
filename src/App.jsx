@@ -60,7 +60,7 @@ import {
   Maximize2,
   Minimize2
 } from 'lucide-react';
-import { initializeApp } from 'firebase/app';
+import { initializeApp, getApps, getApp } from 'firebase/app';
 import {
   getAuth,
   signInAnonymously,
@@ -71,6 +71,9 @@ import {
   getFirestore,
   doc,
   setDoc,
+  getDoc,
+  getDocs,
+  collection,
   onSnapshot
 } from 'firebase/firestore';
 
@@ -78,31 +81,29 @@ import {
 // 1A. KONFIGURASI FIREBASE CLOUD, KONSTANTA DOMAIN & FUNGSI UTILITAS
 // ============================================================================
 
-const LOCAL_STORAGE_DB_KEY = 'yehezkielhub_clean_prod_v2';
-const LOCAL_STORAGE_SESSION_KEY = 'yehezkielhub_session_user_id_v1';
-const LOCAL_STORAGE_FIREBASE_CFG_KEY = 'yehezkielhub_firebase_config_v1';
-const LOCAL_STORAGE_VAPID_KEY = 'yehezkielhub_vapid_public_key_v1';
-const LOCAL_STORAGE_PUSHED_IDS_KEY = 'yehezkielhub_pushed_notif_ids_v1';
-const CLOUD_DOC_ID = 'main_fellowship_state_v1';
+const CLOUD_DOC_ID = 'main_store_clean_v2';
+const DEFAULT_COLLECTION_NAME = 'koinonia_database';
 
-// PENTING: Tempelkan firebaseConfig Anda DI SINI agar SEMUA perangkat
-// (HP Android, iPhone, Laptop, Vercel) otomatis terhubung ke Google Firestore Cloud
-// dan TIDAK jatuh ke Local Storage.
-// Anda bisa menyalin kode siap tempel dari menu: Database & JWT API (khusus Leader).
+// PENTING: Tempelkan HANYA isi properti dari Firebase Console di dalam { ... } ini
+// (JANGAN ikut menempelkan baris "const firebaseConfig = {" atau tanda "};" kedua di dalamnya).
+// Contoh yang benar: cukup apiKey, authDomain, projectId, storageBucket, messagingSenderId, appId
+// (dan opsional measurementId), dipisahkan koma (,).
+// Saat menyalin ulang file ini, PERTAHANKAN nilai milik project Anda sendiri di bawah ini!
 const DEFAULT_FIREBASE_CONFIG = {
-  apiKey: '',
-  authDomain: '',
-  projectId: '',
-  storageBucket: '',
-  messagingSenderId: '',
-  appId: ''
+  apiKey: "AIzaSyCDs-2s8YQ4ZjwLKzUxIt9HHO3ulffIJ1M",
+    authDomain: "yehezkielhub.firebaseapp.com",
+    projectId: "yehezkielhub",
+    storageBucket: "yehezkielhub.firebasestorage.app",
+    messagingSenderId: "935026574566",
+    appId: "1:935026574566:web:7bb77d7090d7124bc3a727",
+    measurementId: "G-QZHSFSPBB2"
 };
 
 // Resolusi App ID & Firebase Config
 const appId =
   typeof __app_id !== 'undefined' && __app_id
     ? __app_id
-    : 'yehezkielhub-default';
+    : 'yehezkielhub-local-app';
 
 function isValidFirebaseConfig(cfg) {
   if (!cfg || typeof cfg !== 'object') return false;
@@ -111,6 +112,69 @@ function isValidFirebaseConfig(cfg) {
   if (!apiKey || !projectId) return false;
   if (apiKey.includes('ISI_') || projectId.includes('ISI_')) return false;
   return true;
+}
+
+/**
+ * Mengubah kode error teknis Firebase menjadi pesan Bahasa Indonesia yang jelas.
+ */
+function formatFirebaseErrorFriendly(err) {
+  const code = String(err?.code || '');
+  const raw = String(err?.message || err || 'Kesalahan Firebase tidak diketahui.');
+  const host =
+    typeof window !== 'undefined' ? window.location.hostname : 'domain-anda';
+
+  if (
+    code.includes('auth/operation-not-allowed') ||
+    code.includes('auth/admin-restricted-operation') ||
+    raw.includes('operation-not-allowed') ||
+    raw.includes('admin-restricted-operation')
+  ) {
+    return `[${code || 'auth/operation-not-allowed'}] Login Anonymous belum diaktifkan di Firebase Console (buka Security -> Authentication -> Sign-in method -> Anonymous -> Enable).`;
+  }
+  if (
+    code.includes('auth/configuration-not-found') ||
+    raw.includes('configuration-not-found')
+  ) {
+    return `[${code || 'auth/configuration-not-found'}] Firebase Authentication belum diinisialisasi. Buka Firebase Console -> Security -> Authentication -> klik Get started.`;
+  }
+  if (
+    code.includes('auth/unauthorized-domain') ||
+    raw.includes('unauthorized-domain')
+  ) {
+    return `[${code || 'auth/unauthorized-domain'}] Domain "${host}" belum diizinkan. Tambahkan ke Firebase Console -> Authentication -> Settings -> Authorized domains.`;
+  }
+  if (
+    code.includes('auth/invalid-api-key') ||
+    raw.includes('invalid-api-key')
+  ) {
+    return `[${code || 'auth/invalid-api-key'}] apiKey Firebase tidak valid. Periksa kembali nilai apiKey dari Project Settings -> Web App.`;
+  }
+  if (code.includes('permission-denied') || raw.includes('permission-denied')) {
+    return `[permission-denied] Firestore Rules menolak akses baca/tulis pada path ini. Pastikan Rules sudah mengizinkan baca/tulis dan klik Publish.`;
+  }
+  if (code.includes('not-found') || raw.includes('database (default) does not exist')) {
+    return `[not-found] Database Firestore "(default)" belum dibuat di project ini (Databases & Storage -> Firestore Database -> Create database).`;
+  }
+  if (code.includes('unavailable') || raw.includes('client is offline')) {
+    return `[unavailable] Tidak dapat menghubungi server Firestore (periksa internet, firewall, atau ekstensi AdBlocker).`;
+  }
+  return code ? `[${code}] ${raw}` : raw;
+}
+
+/**
+ * Membersihkan nilai undefined sebelum ditulis ke Firestore setDoc().
+ */
+function sanitizeForFirestore(data) {
+  return JSON.parse(JSON.stringify(data));
+}
+
+/**
+ * Menormalkan data Array atau Object Map dari Firestore menjadi Array aman.
+ */
+function normalizeFirestoreArray(val) {
+  if (Array.isArray(val)) return val;
+  if (val && typeof val === 'object') return Object.values(val);
+  return [];
 }
 
 /**
@@ -160,18 +224,6 @@ function loadResolvedFirebaseConfig() {
     return { config: DEFAULT_FIREBASE_CONFIG, source: 'HARDCODED_CODE' };
   }
 
-  try {
-    const savedRaw = localStorage.getItem(LOCAL_STORAGE_FIREBASE_CFG_KEY);
-    if (savedRaw) {
-      const parsed = JSON.parse(savedRaw);
-      if (isValidFirebaseConfig(parsed)) {
-        return { config: parsed, source: 'LOCAL_STORAGE_UI' };
-      }
-    }
-  } catch (err) {
-    console.warn('Gagal membaca konfigurasi Firebase lokal:', err);
-  }
-
   return { config: null, source: 'NONE' };
 }
 
@@ -186,14 +238,26 @@ try {
   const resolved = loadResolvedFirebaseConfig();
   firebaseConfigSource = resolved.source;
   if (resolved.config && isValidFirebaseConfig(resolved.config)) {
-    firebaseApp = initializeApp(resolved.config);
+    // Mencegah error app/duplicate-app saat Vite HMR me-reload src/App.jsx
+    const existingDefault = getApps().find((a) => a.name === '[DEFAULT]');
+    if (existingDefault) {
+      if (existingDefault.options?.projectId === resolved.config.projectId) {
+        firebaseApp = existingDefault;
+      } else {
+        const hmrName = `yehezkielhub-hmr-${resolved.config.projectId}`;
+        const existingHmr = getApps().find((a) => a.name === hmrName);
+        firebaseApp = existingHmr || initializeApp(resolved.config, hmrName);
+      }
+    } else {
+      firebaseApp = initializeApp(resolved.config);
+    }
     auth = getAuth(firebaseApp);
     db = getFirestore(firebaseApp);
     firebaseProjectId = String(resolved.config.projectId || '').trim();
   }
 } catch (err) {
   console.warn(
-    'Inisialisasi Firebase gagal (kembali ke mode database lokal):',
+    'Inisialisasi Firebase gagal (berjalan di mode memori sementara):',
     err
   );
   firebaseApp = null;
@@ -201,7 +265,28 @@ try {
   db = null;
   firebaseConfigSource = 'NONE';
   firebaseProjectId = '';
-  firebaseInitError = err?.message || 'Konfigurasi Firebase tidak valid.';
+  firebaseInitError = formatFirebaseErrorFriendly(err);
+}
+
+/**
+ * Menghubungkan aplikasi ke Firebase saat runtime (hanya di memori sesi ini,
+ * tanpa menyimpan konfigurasi ke localStorage).
+ */
+function connectFirebaseRuntime(configObj) {
+  if (!isValidFirebaseConfig(configObj)) {
+    throw new Error(
+      'Konfigurasi Firebase harus memiliki minimal "apiKey" dan "projectId" yang valid.'
+    );
+  }
+  const runtimeAppName = `yehezkielhub-runtime-${Date.now()}`;
+  const runtimeApp = initializeApp(configObj, runtimeAppName);
+  firebaseApp = runtimeApp;
+  auth = getAuth(runtimeApp);
+  db = getFirestore(runtimeApp);
+  firebaseConfigSource = 'RUNTIME_SESSION';
+  firebaseProjectId = String(configObj.projectId || '').trim();
+  firebaseInitError = '';
+  return { projectId: firebaseProjectId };
 }
 
 // Enum / Konstanta Peran Pengurus Persekutuan
@@ -306,10 +391,6 @@ const POSTER_THEMES = [
   }
 ];
 
-/**
- * Menghasilkan tanggal ISO lokal (YYYY-MM-DD) dengan offset hari tertentu.
- * Menghindari pergeseran zona waktu UTC pada waktu pagi di WIB (UTC+7).
- */
 function getOffsetDateISO(offsetDays = 0) {
   const date = new Date();
   date.setDate(date.getDate() + Number(offsetDays || 0));
@@ -319,9 +400,6 @@ function getOffsetDateISO(offsetDays = 0) {
   return `${yyyy}-${mm}-${dd}`;
 }
 
-/**
- * Memformat string tanggal YYYY-MM-DD ke format tanggal Indonesia lengkap.
- */
 function formatDateID(dateStr) {
   if (!dateStr) return '-';
   const months = [
@@ -349,9 +427,6 @@ function formatDateID(dateStr) {
   return `${day} ${months[monthIdx]} ${year}`;
 }
 
-/**
- * Memformat ISO timestamp ke format tanggal & jam singkat Indonesia.
- */
 function formatDateTimeID(isoStr) {
   if (!isoStr) return '-';
   try {
@@ -369,9 +444,6 @@ function formatDateTimeID(isoStr) {
   }
 }
 
-/**
- * Memformat angka ke mata uang Rupiah (IDR).
- */
 function formatRupiah(amount) {
   try {
     return new Intl.NumberFormat('id-ID', {
@@ -384,9 +456,6 @@ function formatRupiah(amount) {
   }
 }
 
-/**
- * Meng-escape karakter khusus XML agar aman digunakan dalam SVG Data URL.
- */
 function escapeXml(str) {
   return String(str || '')
     .replace(/&/g, '&amp;')
@@ -396,9 +465,6 @@ function escapeXml(str) {
     .replace(/'/g, '&apos;');
 }
 
-/**
- * Menghasilkan poster acara otomatis berbentuk SVG Data URL tanpa ketergantungan URL eksternal.
- */
 function generatePosterSvgDataUrl({
   title = 'Acara Persekutuan',
   eventDate = '',
@@ -439,9 +505,6 @@ function generatePosterSvgDataUrl({
   return `data:image/svg+xml;charset=UTF-8,${encodeURIComponent(svg)}`;
 }
 
-/**
- * Mengunduh file teks umum (mis. manifest.json / sw.js).
- */
 function downloadTextFile(filename, content, mimeType = 'text/plain;charset=utf-8') {
   try {
     const blob = new Blob([content], { type: mimeType });
@@ -458,9 +521,6 @@ function downloadTextFile(filename, content, mimeType = 'text/plain;charset=utf-
   }
 }
 
-/**
- * Mengunduh data tabel ke format CSV (UTF-8 BOM agar terbaca rapi di Microsoft Excel).
- */
 function downloadCsvFile(filename, headers = [], rows = []) {
   const escapeCell = (val) => {
     const str = String(val ?? '');
@@ -534,50 +594,22 @@ class WebPushNotificationService {
     this.pushedNotifIds = new Set();
     this.vapidPublicKey = '';
     this.swRegistration = null;
-    this.loadLocalState();
-  }
-
-  loadLocalState() {
-    try {
-      const savedVapid = localStorage.getItem(LOCAL_STORAGE_VAPID_KEY);
-      if (savedVapid) this.vapidPublicKey = savedVapid;
-
-      const savedIds = localStorage.getItem(LOCAL_STORAGE_PUSHED_IDS_KEY);
-      if (savedIds) {
-        const arr = JSON.parse(savedIds);
-        if (Array.isArray(arr)) {
-          this.pushedNotifIds = new Set(arr);
-        }
-      }
-    } catch {
-      // Abaikan error penyimpanan lokal
-    }
+    this.onVapidKeyChange = null;
   }
 
   markIdAsPushed(notifId) {
     if (!notifId) return;
     this.pushedNotifIds.add(notifId);
-    try {
+    if (this.pushedNotifIds.size > 150) {
       const trimmed = Array.from(this.pushedNotifIds).slice(-100);
-      localStorage.setItem(
-        LOCAL_STORAGE_PUSHED_IDS_KEY,
-        JSON.stringify(trimmed)
-      );
-    } catch {
-      // Abaikan error penyimpanan lokal
+      this.pushedNotifIds = new Set(trimmed);
     }
   }
 
   saveVapidPublicKey(key) {
     this.vapidPublicKey = String(key || '').trim();
-    try {
-      if (this.vapidPublicKey) {
-        localStorage.setItem(LOCAL_STORAGE_VAPID_KEY, this.vapidPublicKey);
-      } else {
-        localStorage.removeItem(LOCAL_STORAGE_VAPID_KEY);
-      }
-    } catch {
-      // Abaikan error penyimpanan lokal
+    if (typeof this.onVapidKeyChange === 'function') {
+      this.onVapidKeyChange(this.vapidPublicKey);
     }
   }
 
@@ -850,8 +882,6 @@ class AppErrorBoundary extends React.Component {
 // 1C. KONSTA UI MOBILE PWA DESIGN SYSTEM (iOS LIQUID GLASS & MATERIAL 3)
 // ============================================================================
 
-const LOCAL_STORAGE_KONSTA_PREFS_KEY = 'yehezkielhub_konsta_ui_prefs_v1';
-
 const KonstaThemeContext = createContext({
   theme: 'ios',
   setTheme: () => {},
@@ -874,43 +904,15 @@ function detectDefaultKonstaTheme() {
   return 'ios';
 }
 
-function loadSavedKonstaPrefs() {
-  try {
-    const raw = localStorage.getItem(LOCAL_STORAGE_KONSTA_PREFS_KEY);
-    if (raw) {
-      const parsed = JSON.parse(raw);
-      return {
-        theme: parsed.theme === 'material' ? 'material' : 'ios',
-        mode: parsed.mode === 'light' ? 'light' : 'dark',
-        deviceMode: parsed.deviceMode === 'FULL' ? 'FULL' : 'PHONE'
-      };
-    }
-  } catch {
-    // ignore storage errors
-  }
-  return {
+function KonstaAppProvider({ children }) {
+  const [prefs, setPrefs] = useState(() => ({
     theme: detectDefaultKonstaTheme(),
     mode: 'dark',
     deviceMode: 'PHONE'
-  };
-}
-
-function KonstaAppProvider({ children }) {
-  const [prefs, setPrefs] = useState(() => loadSavedKonstaPrefs());
+  }));
 
   const updatePref = (key, value) => {
-    setPrefs((prev) => {
-      const next = { ...prev, [key]: value };
-      try {
-        localStorage.setItem(
-          LOCAL_STORAGE_KONSTA_PREFS_KEY,
-          JSON.stringify(next)
-        );
-      } catch {
-        // ignore
-      }
-      return next;
-    });
+    setPrefs((prev) => ({ ...prev, [key]: value }));
   };
 
   useEffect(() => {
@@ -2286,21 +2288,15 @@ class FellowshipEvent {
             divisionName: this.divisionName,
             themeId: this.posterTheme
           });
-    this.comments = Array.isArray(comments)
-      ? comments.map((c) =>
-          c instanceof EventComment ? c : new EventComment(c)
-        )
-      : [];
-    this.serviceRoster = Array.isArray(serviceRoster)
-      ? serviceRoster.map((s) =>
-          s instanceof ServiceAssignment ? s : new ServiceAssignment(s)
-        )
-      : [];
-    this.attendances = Array.isArray(attendances)
-      ? attendances.map((a) =>
-          a instanceof EventAttendance ? a : new EventAttendance(a)
-        )
-      : [];
+    this.comments = normalizeFirestoreArray(comments).map((c) =>
+      c instanceof EventComment ? c : new EventComment(c)
+    );
+    this.serviceRoster = normalizeFirestoreArray(serviceRoster).map((s) =>
+      s instanceof ServiceAssignment ? s : new ServiceAssignment(s)
+    );
+    this.attendances = normalizeFirestoreArray(attendances).map((a) =>
+      a instanceof EventAttendance ? a : new EventAttendance(a)
+    );
     this.createdAt = createdAt;
     this.updatedAt = updatedAt;
   }
@@ -2645,32 +2641,7 @@ class AuthService {
     this.activeSession = null;
   }
 
-  saveSessionToStorage(memberId) {
-    try {
-      if (memberId) {
-        localStorage.setItem(LOCAL_STORAGE_SESSION_KEY, memberId);
-      } else {
-        localStorage.removeItem(LOCAL_STORAGE_SESSION_KEY);
-      }
-    } catch {
-      // ignore storage errors
-    }
-  }
-
-  restoreSessionFromStorage() {
-    try {
-      const savedUserId = localStorage.getItem(LOCAL_STORAGE_SESSION_KEY);
-      if (!savedUserId) return null;
-      const found = this.manager.getMemberById(savedUserId);
-      if (!found) return null;
-      this.currentUserId = found.id;
-      this.activeSession = this.jwtService.issueTokenPair(found);
-      return found;
-    } catch {
-      return null;
-    }
-  }
-
+  // Method login() pada class AuthService
   login(identifier, password) {
     const cleanId = String(identifier || '').trim().toLowerCase();
     const rawPassword = String(password || '');
@@ -2696,7 +2667,6 @@ class AuthService {
         String(m.username || '').trim().toLowerCase() === cleanId ||
         String(m.email || '').trim().toLowerCase() === cleanId
     );
-    const storageInfo = this.manager.getStorageStatusInfo();
     if (!found) {
       this.manager.recordApiLog(
         'POST',
@@ -2706,11 +2676,7 @@ class AuthService {
         'Account not found'
       );
       throw new Error(
-        `Akun "${cleanId}" belum ditemukan di ${storageInfo.shortLabel} (${this.manager.members.length} akun). ${
-          this.manager.storageMode === 'LOCAL_ONLY'
-            ? 'Aplikasi masih menggunakan Local Storage browser ini.'
-            : 'Periksa koneksi Firebase atau ejaan username/email.'
-        }`
+        `Akun "${cleanId}" tidak ditemukan. Periksa kembali Username atau Email Anda.`
       );
     }
     const passMatches =
@@ -2731,7 +2697,6 @@ class AuthService {
 
     this.currentUserId = found.id;
     this.activeSession = this.jwtService.issueTokenPair(found);
-    this.saveSessionToStorage(found.id);
     this.manager.recordApiLog(
       'POST',
       '/api/v1/auth/login',
@@ -2748,7 +2713,6 @@ class AuthService {
     if (!found) throw new Error('Akun tidak ditemukan.');
     this.currentUserId = found.id;
     this.activeSession = this.jwtService.issueTokenPair(found);
-    this.saveSessionToStorage(found.id);
     this.manager.recordApiLog(
       'POST',
       '/api/v1/auth/session-switch',
@@ -2809,7 +2773,6 @@ class AuthService {
     }
     this.currentUserId = null;
     this.activeSession = null;
-    this.saveSessionToStorage(null);
     this.manager.notify(false);
   }
 
@@ -2865,20 +2828,50 @@ class FellowshipManager {
     this.apiAuditLogs = [];
     this.cloudPersistenceHandler = null;
     this.isCloudConnected = false;
-    this.storageMode = db ? 'CLOUD_CONNECTING' : 'LOCAL_ONLY';
+    this.storageMode = db ? 'CLOUD_CONNECTING' : 'FIREBASE_UNCONFIGURED';
     this.cloudError = firebaseInitError || '';
     this.hasReceivedInitialCloudSnapshot = false;
     this.lastCloudSyncISO = null;
+    this.cloudDiagnostics = {
+      authUid: '',
+      authStatus: db ? 'WAITING_AUTH' : 'DISABLED',
+      firestorePath: `artifacts/${appId}/public/data/${DEFAULT_COLLECTION_NAME}/${CLOUD_DOC_ID}`,
+      docExists: null,
+      fromCache: null,
+      rawMemberCount: 0,
+      lastReadError: '',
+      lastWriteError: '',
+      lastReadAtISO: null,
+      discoveredDocIds: [],
+      autoSeedBlockedReason: ''
+    };
     this.authService = new AuthService(this);
     this.pushService = new WebPushNotificationService();
+    this.pushService.onVapidKeyChange = () => this.notify(true);
   }
 
   getStorageStatusInfo() {
     if (this.storageMode === 'CLOUD_CONNECTED') {
+      if (this.cloudDiagnostics.autoSeedBlockedReason) {
+        return {
+          mode: 'CLOUD_CONNECTED',
+          label: `Dokumen Berbeda Terdeteksi (${firebaseProjectId || 'Cloud'})`,
+          shortLabel: 'Pilih Dokumen Cloud',
+          tone: 'amber'
+        };
+      }
+      if (this.cloudDiagnostics.docExists === false) {
+        return {
+          mode: 'CLOUD_CONNECTED',
+          label: `Cloud Terhubung • Dokumen Belum Ada (${firebaseProjectId})`,
+          shortLabel: 'Dokumen Kosong',
+          tone: 'amber'
+        };
+      }
       return {
         mode: 'CLOUD_CONNECTED',
-        label: `Cloud Firebase (${firebaseProjectId || 'Aktif'})`,
-        shortLabel: 'Cloud Firebase Aktif',
+        label: `Cloud Firebase (${firebaseProjectId || 'Aktif'}) • ${this.members.length} Akun`,
+        shortLabel: `Cloud (${this.members.length} Akun)`,
         tone: 'emerald'
       };
     }
@@ -2899,9 +2892,9 @@ class FellowshipManager {
       };
     }
     return {
-      mode: 'LOCAL_ONLY',
-      label: 'Local Storage (Hanya di Browser Ini)',
-      shortLabel: 'Mode Local Storage',
+      mode: 'FIREBASE_UNCONFIGURED',
+      label: 'Firebase Belum Terhubung (Mode Memori Sementara)',
+      shortLabel: 'Firebase Belum Aktif',
       tone: 'amber'
     };
   }
@@ -2950,6 +2943,7 @@ class FellowshipManager {
     return {
       sequenceCounter: this.sequenceCounter,
       updatedAt: new Date().toISOString(),
+      vapidPublicKey: this.pushService?.vapidPublicKey || '',
       members: this.members.map((m) => ({ ...m })),
       divisions: this.divisions.map((d) => ({ ...d })),
       mentorChangeRequests: this.mentorChangeRequests.map((r) => ({ ...r })),
@@ -2970,64 +2964,83 @@ class FellowshipManager {
   }
 
   hydrateFromCloud(data) {
-    if (!data) return;
-    if (typeof data.sequenceCounter === 'number') {
-      this.sequenceCounter = data.sequenceCounter;
-    }
-    if (Array.isArray(data.members) && data.members.length > 0) {
-      this.members = data.members.map((m) => new Member(m));
-    }
-    if (Array.isArray(data.divisions)) {
-      this.divisions = data.divisions.map((d) => new Division(d));
-    }
-    if (Array.isArray(data.mentorChangeRequests)) {
-      this.mentorChangeRequests = data.mentorChangeRequests.map(
+    if (!data || typeof data !== 'object') return;
+    try {
+      const rawMembers = normalizeFirestoreArray(data.members).filter(
+        (m) => m && typeof m === 'object'
+      );
+      this.cloudDiagnostics.rawMemberCount = rawMembers.length;
+
+      if (typeof data.sequenceCounter === 'number') {
+        this.sequenceCounter = data.sequenceCounter;
+      }
+      if (rawMembers.length > 0) {
+        this.members = rawMembers.map((m) => new Member(m));
+      }
+
+      const rawDivisions = normalizeFirestoreArray(data.divisions).filter(Boolean);
+      this.divisions = rawDivisions.map((d) => new Division(d));
+
+      const rawMentorReqs = normalizeFirestoreArray(
+        data.mentorChangeRequests
+      ).filter(Boolean);
+      this.mentorChangeRequests = rawMentorReqs.map(
         (r) => new MentorChangeRequest(r)
       );
-    }
-    if (Array.isArray(data.discipleshipReports)) {
-      this.discipleshipReports = data.discipleshipReports.map(
+
+      const rawReports = normalizeFirestoreArray(
+        data.discipleshipReports
+      ).filter(Boolean);
+      this.discipleshipReports = rawReports.map(
         (r) => new DiscipleshipReport(r)
       );
-    }
-    if (Array.isArray(data.events)) {
-      this.events = data.events.map((ev) => new FellowshipEvent(ev));
-    }
-    if (Array.isArray(data.prayerRequests)) {
-      this.prayerRequests = data.prayerRequests.map(
-        (p) => new PrayerRequest(p)
+
+      const rawEvents = normalizeFirestoreArray(data.events).filter(Boolean);
+      this.events = rawEvents.map((ev) => new FellowshipEvent(ev));
+
+      const rawPrayers = normalizeFirestoreArray(data.prayerRequests).filter(
+        Boolean
       );
-    }
-    if (Array.isArray(data.financeTransactions)) {
-      this.financeTransactions = data.financeTransactions.map(
+      this.prayerRequests = rawPrayers.map((p) => new PrayerRequest(p));
+
+      const rawFinance = normalizeFirestoreArray(
+        data.financeTransactions
+      ).filter(Boolean);
+      this.financeTransactions = rawFinance.map(
         (f) => new FinanceTransaction(f)
       );
-    }
-    if (Array.isArray(data.notifications)) {
-      this.notifications = data.notifications.map(
-        (n) => new NotificationItem(n)
+
+      const rawNotifs = normalizeFirestoreArray(data.notifications).filter(
+        Boolean
       );
-    }
+      this.notifications = rawNotifs.map((n) => new NotificationItem(n));
 
-    if (!this.authService.getCurrentUser()) {
-      this.authService.restoreSessionFromStorage();
-    }
-
-    const currentUser = this.authService.getCurrentUser();
-    if (currentUser && this.authService.activeSession) {
-      try {
-        this.authService.jwtService.verifyBearerToken(
-          this.authService.getBearerHeader()
-        );
-        this.authService.activeSession =
-          this.authService.jwtService.issueTokenPair(currentUser);
-      } catch {
-        // ignore
+      if (data.vapidPublicKey !== undefined && this.pushService) {
+        this.pushService.vapidPublicKey = String(data.vapidPublicKey || '');
       }
-      this.dispatchOsPushForUnreadNotifications(currentUser.id);
-    }
 
-    this.lastCloudSyncISO = data.updatedAt || new Date().toISOString();
+      const currentUser = this.authService.getCurrentUser();
+      if (currentUser && this.authService.activeSession) {
+        try {
+          this.authService.jwtService.verifyBearerToken(
+            this.authService.getBearerHeader()
+          );
+          this.authService.activeSession =
+            this.authService.jwtService.issueTokenPair(currentUser);
+        } catch {
+          // ignore
+        }
+        this.dispatchOsPushForUnreadNotifications(currentUser.id);
+      }
+
+      this.cloudDiagnostics.lastReadError = '';
+      this.cloudDiagnostics.lastReadAtISO = new Date().toISOString();
+      this.lastCloudSyncISO = data.updatedAt || new Date().toISOString();
+    } catch (err) {
+      console.error('Gagal mengurai data Firestore:', err);
+      this.cloudDiagnostics.lastReadError =
+        err?.message || 'Format dokumen Firestore tidak sesuai.';
+    }
     this.listeners.forEach((fn) => fn());
   }
 
@@ -3081,15 +3094,11 @@ class FellowshipManager {
 
   persistToCloud() {
     const serialized = this.serializeForCloud();
-    try {
-      localStorage.setItem(LOCAL_STORAGE_DB_KEY, JSON.stringify(serialized));
-    } catch (e) {
-      console.error('Gagal menyimpan mirror database ke localStorage:', e);
-    }
     if (
       this.cloudPersistenceHandler &&
       this.storageMode !== 'CLOUD_CONNECTING' &&
-      (!db || this.hasReceivedInitialCloudSnapshot)
+      (!db || this.hasReceivedInitialCloudSnapshot) &&
+      !this.cloudDiagnostics?.autoSeedBlockedReason
     ) {
       this.cloudPersistenceHandler(serialized);
     }
@@ -3166,7 +3175,6 @@ class FellowshipManager {
     return `PSK-2026-${String(this.sequenceCounter).padStart(4, '0')}`;
   }
 
-  // --- 1. REGISTRASI & VALIDASI ANGGOTA BARU ---
   registerCandidate(payload) {
     const exists = this.members.some(
       (m) =>
@@ -3347,7 +3355,6 @@ class FellowshipManager {
     return target;
   }
 
-  // --- 2. UBAH DATA PRIBADI MANDIRI & PENGAJUAN / PERUBAHAN PEMBIMBING ---
   updateOwnProfile(actorId, payload) {
     const jwtClaims = this.verifyProtectedApiRequest(
       'PUT',
@@ -3559,7 +3566,6 @@ class FellowshipManager {
     return { member: target, notification: notif };
   }
 
-  // --- 3. MANAJEMEN DIVISI ---
   getAllDivisions() {
     return [...this.divisions];
   }
@@ -3677,7 +3683,6 @@ class FellowshipManager {
     return target;
   }
 
-  // --- 4. PEMBERIAN & PENCABUTAN AKSES SEKRETARIS & JABATAN PENGURUS ---
   grantSecretaryAccess(actorId, targetMemberId, note = '') {
     const jwtClaims = this.verifyProtectedApiRequest(
       'POST',
@@ -3818,7 +3823,6 @@ class FellowshipManager {
     return target;
   }
 
-  // --- 5. POHON PEMURIDAN PRIBADI ---
   getPersonalDiscipleshipTree(viewerId) {
     const approved = this.getApprovedMembers();
     const viewer = approved.find((m) => m.id === viewerId);
@@ -3828,7 +3832,6 @@ class FellowshipManager {
     return { viewer, upline, downline };
   }
 
-  // --- 6. LAPORAN PERTEMUAN PEMURIDAN ---
   createDiscipleshipReport(
     actorId,
     {
@@ -3892,7 +3895,6 @@ class FellowshipManager {
       .sort((a, b) => new Date(b.meetingDate) - new Date(a.meetingDate));
   }
 
-  // --- 7. MODUL MANAJEMEN EVENT / ACARA ---
   getDivisionCoordinators() {
     return this.members.filter((m) => m.isDivisionCoordinator());
   }
@@ -4232,7 +4234,6 @@ class FellowshipManager {
     return target;
   }
 
-  // --- 9. DINDING POKOK DOA & KESAKSIAN ---
   createPrayerRequest(
     actorId,
     { title, content, visibility = PRAYER_VISIBILITY.PUBLIC }
@@ -4367,7 +4368,6 @@ class FellowshipManager {
     });
   }
 
-  // --- 10. MODUL KAS & PERSEMBAHAN ---
   getTreasurer() {
     return this.members.find((m) => m.isTreasurer()) || null;
   }
@@ -4571,7 +4571,7 @@ function createInitialSystem() {
     })
   ];
 
-  const sys = new FellowshipManager({
+  return new FellowshipManager({
     members,
     divisions: [],
     mentorRequests: [],
@@ -4580,41 +4580,10 @@ function createInitialSystem() {
     notifications: [],
     sequenceCounter: 1
   });
-
-  // Hanya baca state lokal saat Firebase Cloud BELUM terkonfigurasi.
-  // Jika Firebase aktif (db !== null), sumber kebenaran tunggal adalah Firestore onSnapshot.
-  if (!db) {
-    try {
-      const fallbackKeys = [
-        LOCAL_STORAGE_DB_KEY,
-        'yehezkielhub_clean_prod_v1',
-        'yehezkielhub_local_db_v1'
-      ];
-      for (const key of fallbackKeys) {
-        const raw = localStorage.getItem(key);
-        if (raw) {
-          const parsed = JSON.parse(raw);
-          if (
-            parsed &&
-            Array.isArray(parsed.members) &&
-            parsed.members.length > 0
-          ) {
-            sys.hydrateFromCloud(parsed);
-            break;
-          }
-        }
-      }
-      sys.authService.restoreSessionFromStorage();
-    } catch (err) {
-      console.error('Gagal memulihkan state awal dari localStorage:', err);
-    }
-  }
-
-  return sys;
 }
 
 // ============================================================================
-// 4. KOMPONEN BADGE & MODAL BUKTI EMAIL/NOTIFIKASI (DARK GRAY THEME)
+// 4. KOMPONEN BADGE, DIAGNOSTIK FIREBASE & MODAL BUKTI EMAIL
 // ============================================================================
 
 function CommitteeRoleBadge({ member }) {
@@ -4701,6 +4670,193 @@ function EventStatusBadge({ event }) {
   );
 }
 
+function FirebaseDiagnosticsCard({
+  manager,
+  firestorePath,
+  onChangeFirestorePath,
+  onForceReload,
+  compact = false
+}) {
+  const diag = manager.cloudDiagnostics;
+  const [showPathForm, setShowPathForm] = useState(false);
+  const [draftPath, setDraftPath] = useState(firestorePath);
+
+  useEffect(() => {
+    setDraftPath(firestorePath);
+  }, [firestorePath]);
+
+  const handleApplyPath = (e) => {
+    e.preventDefault();
+    if (!onChangeFirestorePath) return;
+    const clean = {
+      appId: String(draftPath.appId || '').trim() || appId,
+      collectionName:
+        String(draftPath.collectionName || '').trim() || DEFAULT_COLLECTION_NAME,
+      docId: String(draftPath.docId || '').trim() || CLOUD_DOC_ID
+    };
+    onChangeFirestorePath(clean);
+    setShowPathForm(false);
+  };
+
+  return (
+    <div
+      className={`${
+        compact ? 'p-3 rounded-2xl' : 'p-4 rounded-2xl'
+      } bg-zinc-950 border border-zinc-800 text-[11px] space-y-2 text-zinc-300`}
+    >
+      <div className="flex items-center justify-between gap-2">
+        <span className="font-extrabold text-indigo-400 inline-flex items-center gap-1.5">
+          <Database className="w-3.5 h-3.5" />
+          Diagnostik Pembacaan Firebase
+        </span>
+        {onForceReload && (
+          <button
+            type="button"
+            onClick={onForceReload}
+            className="px-2.5 py-1 rounded-lg bg-zinc-800 hover:bg-zinc-700 text-zinc-100 font-bold inline-flex items-center gap-1"
+          >
+            <RefreshCw className="w-3 h-3" />
+            <span>Cek Ulang Server</span>
+          </button>
+        )}
+      </div>
+
+      <div className="space-y-1 font-mono text-[10px] leading-relaxed">
+        <p>
+          <span className="text-zinc-500">Project ID:</span>{' '}
+          <strong className="text-zinc-100">
+            {firebaseProjectId || '(kosong)'}
+          </strong>{' '}
+          <span className="text-zinc-500">({firebaseConfigSource})</span>
+        </p>
+        <p>
+          <span className="text-zinc-500">Auth Status:</span>{' '}
+          <strong
+            className={
+              diag.authStatus === 'AUTHENTICATED'
+                ? 'text-emerald-400'
+                : 'text-amber-400'
+            }
+          >
+            {diag.authStatus}
+          </strong>
+          {diag.authUid ? ` (uid: ${diag.authUid.slice(0, 10)}...)` : ''}
+        </p>
+        <p className="break-all">
+          <span className="text-zinc-500">Path Baca:</span>{' '}
+          <strong className="text-sky-300">{diag.firestorePath}</strong>
+        </p>
+        <p>
+          <span className="text-zinc-500">Dokumen:</span>{' '}
+          <strong
+            className={
+              diag.docExists === true
+                ? 'text-emerald-400'
+                : diag.docExists === false
+                  ? 'text-amber-400'
+                  : 'text-zinc-400'
+            }
+          >
+            {diag.docExists === true
+              ? `DITEMUKAN (${diag.rawMemberCount} anggota di Cloud)`
+              : diag.docExists === false
+                ? 'TIDAK ADA DI PATH INI'
+                : 'Belum diperiksa'}
+          </strong>
+          {diag.fromCache === true
+            ? ' • [dari Cache]'
+            : diag.fromCache === false
+              ? ' • [dari Server]'
+              : ''}
+        </p>
+      </div>
+
+      {(manager.cloudError || diag.lastReadError || diag.lastWriteError) && (
+        <div className="p-2.5 rounded-xl bg-rose-500/15 border border-rose-500/30 text-rose-300 text-[10px] font-semibold leading-relaxed">
+          {manager.cloudError || diag.lastReadError || diag.lastWriteError}
+        </div>
+      )}
+
+      {diag.discoveredDocIds?.length > 0 && (
+        <div className="p-2.5 rounded-xl bg-amber-500/15 border border-amber-500/40 text-amber-200 space-y-1.5">
+          <p className="font-extrabold text-[10px]">
+            Dokumen lain ditemukan di koleksi "{firestorePath.collectionName}":
+          </p>
+          <div className="flex flex-wrap gap-1.5">
+            {diag.discoveredDocIds.map((item) => (
+              <button
+                key={item.id}
+                type="button"
+                onClick={() =>
+                  onChangeFirestorePath?.({
+                    ...firestorePath,
+                    docId: item.id
+                  })
+                }
+                className="px-2.5 py-1 rounded-lg bg-amber-400 text-zinc-950 font-extrabold text-[10px]"
+              >
+                Baca "{item.id}" ({item.memberCount} akun)
+              </button>
+            ))}
+          </div>
+        </div>
+      )}
+
+      {onChangeFirestorePath && (
+        <div>
+          <button
+            type="button"
+            onClick={() => setShowPathForm(!showPathForm)}
+            className="text-[10px] font-bold text-indigo-400 hover:underline"
+          >
+            {showPathForm
+              ? 'Tutup Pengaturan Path Firestore'
+              : 'Data tersimpan di appId / nama dokumen lain? Ubah Path'}
+          </button>
+
+          {showPathForm && (
+            <form onSubmit={handleApplyPath} className="mt-2 space-y-1.5">
+              <input
+                type="text"
+                value={draftPath.appId}
+                onChange={(e) =>
+                  setDraftPath({ ...draftPath, appId: e.target.value })
+                }
+                placeholder="appId (default: yehezkielhub-local-app)"
+                className="w-full px-2.5 py-1.5 rounded-lg bg-zinc-900 border border-zinc-700 text-[10px] font-mono text-zinc-100"
+              />
+              <input
+                type="text"
+                value={draftPath.collectionName}
+                onChange={(e) =>
+                  setDraftPath({ ...draftPath, collectionName: e.target.value })
+                }
+                placeholder="collection (default: koinonia_database)"
+                className="w-full px-2.5 py-1.5 rounded-lg bg-zinc-900 border border-zinc-700 text-[10px] font-mono text-zinc-100"
+              />
+              <input
+                type="text"
+                value={draftPath.docId}
+                onChange={(e) =>
+                  setDraftPath({ ...draftPath, docId: e.target.value })
+                }
+                placeholder="docId (default: main_store_clean_v2)"
+                className="w-full px-2.5 py-1.5 rounded-lg bg-zinc-900 border border-zinc-700 text-[10px] font-mono text-zinc-100"
+              />
+              <button
+                type="submit"
+                className="w-full py-1.5 rounded-lg bg-indigo-600 text-white font-extrabold text-[10px]"
+              >
+                Terapkan & Baca Path Ini
+              </button>
+            </form>
+          )}
+        </div>
+      )}
+    </div>
+  );
+}
+
 function ValidationResultModal({ data, onClose }) {
   if (!data || !data.notification) return null;
   const { notification } = data;
@@ -4745,8 +4901,12 @@ function ValidationResultModal({ data, onClose }) {
 // 5. PORTAL LOGIN & FORM REGISTRASI PUBLIK (CLEAN PRODUCTION)
 // ============================================================================
 
-function AuthPortalView({ manager, onLoginSuccess, onRegisterSuccess }) {
-  const { theme, setTheme, mode, setMode, isIos, isDark } = useKonstaTheme();
+function AuthPortalView({
+  manager,
+  onLoginSuccess,
+  onRegisterSuccess
+}) {
+  const { setTheme, setMode, isIos, isDark } = useKonstaTheme();
   const [tab, setTab] = useState('LOGIN');
   const [identifier, setIdentifier] = useState('');
   const [password, setPassword] = useState('');
@@ -4754,7 +4914,6 @@ function AuthPortalView({ manager, onLoginSuccess, onRegisterSuccess }) {
   const [errorMsg, setErrorMsg] = useState('');
 
   const approvedMembers = manager.getApprovedMembers();
-  const storageInfo = manager.getStorageStatusInfo();
 
   const [regForm, setRegForm] = useState({
     fullName: '',
@@ -4798,13 +4957,6 @@ function AuthPortalView({ manager, onLoginSuccess, onRegisterSuccess }) {
       ? 'text-white placeholder-zinc-500'
       : 'text-black placeholder-zinc-400'
   }`;
-
-  const storagePillClass =
-    storageInfo.tone === 'emerald'
-      ? 'bg-emerald-500/15 text-emerald-500 border-emerald-500/30'
-      : storageInfo.tone === 'rose'
-        ? 'bg-rose-500/15 text-rose-500 border-rose-500/30'
-        : 'bg-amber-500/15 text-amber-500 border-amber-500/30';
 
   return (
     <div
@@ -4866,8 +5018,8 @@ function AuthPortalView({ manager, onLoginSuccess, onRegisterSuccess }) {
           </button>
         </div>
 
-        <div className="flex-1 overflow-y-auto k-scroll-area px-5 pt-4 pb-10 flex flex-col justify-center gap-5">
-          <div className="flex flex-col items-center text-center space-y-2.5">
+        <div className="flex-1 overflow-y-auto k-scroll-area px-5 pt-4 pb-10 flex flex-col justify-center gap-4">
+          <div className="flex flex-col items-center text-center space-y-2">
             <BrandLogo sizeClass="w-20 h-20" />
             <div>
               <h1 className="text-2xl font-black tracking-tight">
@@ -4881,12 +5033,6 @@ function AuthPortalView({ manager, onLoginSuccess, onRegisterSuccess }) {
                 Yehezkiel Ministry 1997 • Portal Anggota & Pemuridan
               </p>
             </div>
-            <span
-              className={`inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-[10px] font-extrabold border ${storagePillClass}`}
-            >
-              <span>●</span>
-              <span>{storageInfo.label}</span>
-            </span>
           </div>
 
           <KonstaSegmented
@@ -4902,8 +5048,8 @@ function AuthPortalView({ manager, onLoginSuccess, onRegisterSuccess }) {
           />
 
           {errorMsg && (
-            <div className="p-3.5 rounded-2xl bg-rose-500/15 border border-rose-500/30 text-rose-500 text-xs font-semibold flex items-center gap-2">
-              <AlertCircle className="w-4 h-4 shrink-0" />
+            <div className="p-3.5 rounded-2xl bg-rose-500/15 border border-rose-500/30 text-rose-500 text-xs font-semibold flex items-start gap-2">
+              <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
               <span>{errorMsg}</span>
             </div>
           )}
@@ -4971,15 +5117,6 @@ function AuthPortalView({ manager, onLoginSuccess, onRegisterSuccess }) {
                 <LogIn className="w-4 h-4" />
                 Masuk ke YehezkielHub
               </button>
-              <p
-                className={`text-[11px] text-center ${
-                  isDark ? 'text-zinc-500' : 'text-zinc-500'
-                }`}
-              >
-                {manager.storageMode === 'LOCAL_ONLY'
-                  ? 'Catatan: Hubungkan DEFAULT_FIREBASE_CONFIG di src/App.jsx agar data tersinkron ke semua perangkat.'
-                  : 'Siap diinstal di Layar Utama HP (PWA) • Notifikasi Push Aktif'}
-              </p>
             </form>
           ) : (
             <form onSubmit={handleRegister} className="space-y-3">
@@ -5188,26 +5325,30 @@ function OverviewDashboardView({
 
   const [selectedBirthdayMonth, setSelectedBirthdayMonth] =
     useState(currentMonthNumber);
-  const monthlyBirthdays = manager.getBirthdaysInMonth(selectedBirthdayMonth);
-
   const [eventFilter, setEventFilter] = useState('ALL');
   const [commentInputs, setCommentInputs] = useState({});
   const [previewPoster, setPreviewPoster] = useState(null);
 
+  const monthlyBirthdays = manager.getBirthdaysInMonth(selectedBirthdayMonth);
+
   const filteredEvents = allEvents.filter((ev) => {
-    const st = ev.getDynamicStatus();
-    if (eventFilter === 'UPCOMING') return st === EVENT_STATUS.AKAN_DATANG;
-    if (eventFilter === 'PAST') return st === EVENT_STATUS.SUDAH_BERLALU;
+    const status = ev.getDynamicStatus();
+    if (eventFilter === 'UPCOMING') return status === EVENT_STATUS.AKAN_DATANG;
+    if (eventFilter === 'PAST') return status === EVENT_STATUS.SUDAH_BERLALU;
     return true;
   });
 
   const handleSendComment = (e, eventId) => {
     e.preventDefault();
-    const txt = commentInputs[eventId] || '';
-    if (!txt.trim()) return;
-    manager.addEventComment(currentUser.id, eventId, txt);
-    setCommentInputs({ ...commentInputs, [eventId]: '' });
-    if (onCommentAdded) onCommentAdded();
+    const content = (commentInputs[eventId] || '').trim();
+    if (!content) return;
+    try {
+      manager.addEventComment(currentUser.id, eventId, content);
+      setCommentInputs((prev) => ({ ...prev, [eventId]: '' }));
+      if (onCommentAdded) onCommentAdded();
+    } catch (err) {
+      if (onToast) onToast(err.message);
+    }
   };
 
   const quickActions = [
@@ -8730,20 +8871,24 @@ function NotificationCenterView({ manager, currentUser, onToast }) {
   );
 }
 
-function DatabaseAndJwtSecurityView({ manager, currentUser, onToast }) {
+function DatabaseAndJwtSecurityView({
+  manager,
+  currentUser,
+  firestorePath,
+  onChangeFirestorePath,
+  onForceReload,
+  onToast,
+  onConnectFirebase
+}) {
   const session = manager.authService.activeSession;
   const [copiedKey, setCopiedKey] = useState('');
   const [testAlert, setTestAlert] = useState(null);
   const [showBackendCode, setShowBackendCode] = useState(false);
   const [firebaseJsonInput, setFirebaseJsonInput] = useState(() => {
-    try {
-      if (isValidFirebaseConfig(DEFAULT_FIREBASE_CONFIG)) {
-        return JSON.stringify(DEFAULT_FIREBASE_CONFIG, null, 2);
-      }
-      return localStorage.getItem(LOCAL_STORAGE_FIREBASE_CFG_KEY) || '';
-    } catch {
-      return '';
+    if (isValidFirebaseConfig(DEFAULT_FIREBASE_CONFIG)) {
+      return JSON.stringify(DEFAULT_FIREBASE_CONFIG, null, 2);
     }
+    return '';
   });
 
   const storageInfo = manager.getStorageStatusInfo();
@@ -8752,9 +8897,9 @@ function DatabaseAndJwtSecurityView({ manager, currentUser, onToast }) {
   const sourceLabelMap = {
     GLOBAL_ENV: 'Global Environment (__firebase_config)',
     HARDCODED_CODE: 'Tertanam Permanen di src/App.jsx (Semua Perangkat)',
-    LOCAL_STORAGE_UI:
-      'Hanya Local Storage Browser Ini (Belum Tertanam di src/App.jsx!)',
-    NONE: 'Belum Dikonfigurasi (Mode Local Storage)'
+    RUNTIME_SESSION:
+      'Koneksi Sesi Aktif (Tanpa localStorage — Segera Tanam di src/App.jsx)',
+    NONE: 'Belum Dikonfigurasi (Mode Memori Sementara — Tanpa localStorage)'
   };
 
   const handleDownloadDatabaseJson = () => {
@@ -8798,27 +8943,18 @@ function DatabaseAndJwtSecurityView({ manager, currentUser, onToast }) {
   const handleSaveFirebaseConfig = (e) => {
     e.preventDefault();
     try {
-      if (!firebaseJsonInput.trim()) {
-        localStorage.removeItem(LOCAL_STORAGE_FIREBASE_CFG_KEY);
-        onToast(
-          'Konfigurasi Firebase lokal dihapus. Silakan refresh halaman.'
-        );
-        return;
-      }
       const parsed = parseFirebaseConfigInput(firebaseJsonInput);
       if (!isValidFirebaseConfig(parsed)) {
         throw new Error(
           'Konfigurasi harus memiliki minimal "apiKey" dan "projectId" dari Firebase Console.'
         );
       }
-      localStorage.setItem(
-        LOCAL_STORAGE_FIREBASE_CFG_KEY,
-        JSON.stringify(parsed, null, 2)
-      );
+      if (onConnectFirebase) {
+        onConnectFirebase(parsed);
+      }
       onToast(
-        'Konfigurasi Cloud Firebase tersimpan di browser ini! Memuat ulang untuk sinkronisasi...'
+        `Menghubungkan langsung ke Firebase "${parsed.projectId}" (tanpa localStorage)...`
       );
-      setTimeout(() => window.location.reload(), 1200);
     } catch (err) {
       onToast(`Format firebaseConfig tidak valid: ${err.message}`);
     }
@@ -8938,7 +9074,7 @@ app.post('/api/v1/auth/login', async (req, res) => {
                 ? `FIRESTORE CLOUD AKTIF (${firebaseProjectId})`
                 : manager.storageMode === 'CLOUD_ERROR'
                   ? 'ERROR KONEKSI FIRESTORE'
-                  : `LOCAL BROWSER DB (${window.location.origin})`}
+                  : 'FIREBASE BELUM AKTIF (MEMORI)'}
             </span>
             <span className="px-2.5 py-0.5 rounded-full text-[11px] font-extrabold bg-indigo-500/20 text-indigo-300 border border-indigo-500/40">
               RFC 7519 • HS256 BEARER JWT
@@ -8953,10 +9089,6 @@ app.post('/api/v1/auth/login', async (req, res) => {
             <strong className="text-amber-300">
               {sourceLabelMap[firebaseConfigSource] || firebaseConfigSource}
             </strong>
-          </p>
-          <p className="text-[11px] font-mono text-zinc-500 break-all">
-            Path Firestore: artifacts/{appId}/public/data/koinonia_database/
-            {CLOUD_DOC_ID}
           </p>
         </div>
         <div className="flex flex-wrap gap-2">
@@ -9005,11 +9137,6 @@ app.post('/api/v1/auth/login', async (req, res) => {
             <button
               onClick={() => {
                 manager.resetToCleanLeaderOnly(currentUser.id);
-                try {
-                  localStorage.removeItem(LOCAL_STORAGE_DB_KEY);
-                } catch {
-                  // ignore
-                }
                 onToast(
                   'Database telah di-reset bersih (hanya menyisakan akun Leader).'
                 );
@@ -9023,36 +9150,26 @@ app.post('/api/v1/auth/login', async (req, res) => {
         </div>
       </div>
 
-      {/* Peringatan tegas jika masih Local Storage atau config belum tertanam di kode */}
+      <FirebaseDiagnosticsCard
+        manager={manager}
+        firestorePath={firestorePath}
+        onChangeFirestorePath={onChangeFirestorePath}
+        onForceReload={onForceReload}
+      />
+
       {(firebaseConfigSource === 'NONE' ||
-        firebaseConfigSource === 'LOCAL_STORAGE_UI') && (
+        firebaseConfigSource === 'RUNTIME_SESSION') && (
         <div className="p-4 rounded-2xl bg-amber-500/15 border border-amber-500/40 text-amber-200 text-xs space-y-1">
           <p className="font-extrabold flex items-center gap-1.5">
             <AlertCircle className="w-4 h-4 shrink-0" />
             {firebaseConfigSource === 'NONE'
-              ? 'Aplikasi Saat Ini Masih Menggunakan Local Storage!'
-              : 'Konfigurasi Firebase Hanya Tersimpan di Local Storage Browser Ini!'}
+              ? 'Firebase Belum Terhubung (localStorage Sudah Dinonaktifkan Total)!'
+              : 'Firebase Terhubung untuk Sesi Ini Saja (Tanpa localStorage)!'}
           </p>
           <p className="text-zinc-300 leading-relaxed">
             {firebaseConfigSource === 'NONE'
-              ? 'Tempelkan firebaseConfig dari Firebase Console di kotak bawah, lalu klik "Salin Snippet DEFAULT_FIREBASE_CONFIG" dan tempelkan ke bagian atas file src/App.jsx sebelum git push ke Vercel.'
-              : 'Perangkat lain (HP Android, iPhone, browser Incognito, atau anggota lain di Vercel) akan TETAP masuk ke Local Storage jika DEFAULT_FIREBASE_CONFIG belum ditanam langsung di dalam src/App.jsx. Gunakan tombol "Salin Snippet DEFAULT_FIREBASE_CONFIG" di bawah.'}
-          </p>
-        </div>
-      )}
-
-      {manager.storageMode === 'CLOUD_ERROR' && (
-        <div className="p-4 rounded-2xl bg-rose-500/15 border border-rose-500/40 text-rose-300 text-xs space-y-1">
-          <p className="font-extrabold">
-            Koneksi Firebase Firestore / Auth Gagal: {manager.cloudError}
-          </p>
-          <p className="text-zinc-300">
-            Pastikan <strong>Sign-in method Anonymous</strong> aktif, domain{' '}
-            <code>{window.location.hostname}</code> ada di{' '}
-            <strong>Authentication → Settings → Authorized domains</strong>, dan{' '}
-            <strong>Firestore Rules</strong> mengizinkan baca/tulis pada path{' '}
-            <code>artifacts/{appId}/public/data/koinonia_database/{CLOUD_DOC_ID}</code>
-            .
+              ? 'Tempelkan firebaseConfig project "yehezkielhub" Anda di kotak bawah untuk langsung terhubung, lalu klik "Salin Snippet DEFAULT_FIREBASE_CONFIG" dan tempelkan permanen ke bagian atas src/App.jsx.'
+              : 'Agar koneksi tetap aktif setelah halaman di-refresh atau dibuka di HP/Vercel, klik "Salin Snippet DEFAULT_FIREBASE_CONFIG" lalu tempelkan ke bagian atas file src/App.jsx dan jalankan git push.'}
           </p>
         </div>
       )}
@@ -9090,7 +9207,7 @@ app.post('/api/v1/auth/login', async (req, res) => {
             type="submit"
             className="px-4 py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white font-extrabold"
           >
-            Tes & Simpan di Browser Ini
+            Hubungkan Sesi Ini (Tanpa localStorage)
           </button>
           <button
             type="button"
@@ -9184,7 +9301,7 @@ app.post('/api/v1/auth/login', async (req, res) => {
                 isCloudConnected ? 'text-emerald-400' : 'text-amber-400'
               }`}
             >
-              {isCloudConnected ? 'Cloud Firestore' : 'Local Storage'}
+              {isCloudConnected ? 'Cloud Firestore' : 'Memori Sementara'}
             </span>
           </div>
         ))}
@@ -9322,38 +9439,156 @@ function YehezkielHubShell() {
   const [manager] = useState(() => createInitialSystem());
   const [, setTick] = useState(0);
   const [user, setUser] = useState(null);
+  const [cloudSessionKey, setCloudSessionKey] = useState(0);
+  const [firestorePath, setFirestorePath] = useState({
+    appId,
+    collectionName: DEFAULT_COLLECTION_NAME,
+    docId: CLOUD_DOC_ID
+  });
   const [activeMenu, setActiveMenu] = useState('dashboard');
   const [menuSheetOpen, setMenuSheetOpen] = useState(false);
   const [toast, setToast] = useState(null);
   const [modalData, setModalData] = useState(null);
 
-  useEffect(() => {
-    document.title = 'YehezkielHub — Yehezkiel Ministry 1997';
-    manager.pushService.registerServiceWorkerIfAvailable();
+  const showToast = (msg) => {
+    setToast(msg);
+    setTimeout(() => setToast(null), 4000);
+  };
 
-    if (!document.querySelector("link[rel='manifest']")) {
-      const manifestLink = document.createElement('link');
-      manifestLink.rel = 'manifest';
-      manifestLink.href = '/manifest.json';
-      document.head.appendChild(manifestLink);
+  const handleChangeFirestorePath = (nextPath) => {
+    const normalized = {
+      appId: String(nextPath?.appId || '').trim() || appId,
+      collectionName:
+        String(nextPath?.collectionName || '').trim() || DEFAULT_COLLECTION_NAME,
+      docId: String(nextPath?.docId || '').trim() || CLOUD_DOC_ID
+    };
+    manager.hasReceivedInitialCloudSnapshot = false;
+    manager.cloudDiagnostics.firestorePath = `artifacts/${normalized.appId}/public/data/${normalized.collectionName}/${normalized.docId}`;
+    manager.cloudDiagnostics.docExists = null;
+    manager.cloudDiagnostics.autoSeedBlockedReason = '';
+    manager.cloudDiagnostics.discoveredDocIds = [];
+    setFirestorePath(normalized);
+    showToast(`Membaca ulang path "${normalized.docId}"...`);
+  };
+
+  const handleForceReloadFromServer = async () => {
+    if (!db || !auth) {
+      showToast('Firebase belum dikonfigurasi pada DEFAULT_FIREBASE_CONFIG.');
+      return;
+    }
+    if (!user) {
+      try {
+        await signInAnonymously(auth);
+      } catch (err) {
+        const friendly = formatFirebaseErrorFriendly(err);
+        manager.storageMode = 'CLOUD_ERROR';
+        manager.cloudError = friendly;
+        manager.cloudDiagnostics.authStatus = 'AUTH_ERROR';
+        manager.notify(false);
+        showToast(friendly);
+        return;
+      }
+      return;
     }
 
-    const applyFavicon = (hrefUrl, mimeType = 'image/svg+xml') => {
-      const existingIcons = document.querySelectorAll(
-        "link[rel='icon'], link[rel='shortcut icon'], link[rel='apple-touch-icon']"
-      );
+    const targetRef = doc(
+      db,
+      'artifacts',
+      firestorePath.appId,
+      'public',
+      'data',
+      firestorePath.collectionName,
+      firestorePath.docId
+    );
+    try {
+      const snap = await getDoc(targetRef);
+      manager.cloudDiagnostics.docExists = snap.exists();
+      manager.cloudDiagnostics.fromCache = snap.metadata?.fromCache ?? false;
+      manager.cloudDiagnostics.lastReadAtISO = new Date().toISOString();
+
+      if (snap.exists()) {
+        manager.cloudDiagnostics.discoveredDocIds = [];
+        manager.cloudDiagnostics.autoSeedBlockedReason = '';
+        manager.storageMode = 'CLOUD_CONNECTED';
+        manager.isCloudConnected = true;
+        manager.cloudError = '';
+        manager.hydrateFromCloud(snap.data());
+        showToast(
+          `Dokumen ditemukan! ${manager.members.length} akun terbaca dari Firestore.`
+        );
+      } else {
+        try {
+          const colSnap = await getDocs(
+            collection(
+              db,
+              'artifacts',
+              firestorePath.appId,
+              'public',
+              'data',
+              firestorePath.collectionName
+            )
+          );
+          const foundDocs = colSnap.docs.map((d) => {
+            const rawM = d.data()?.members;
+            const count = Array.isArray(rawM)
+              ? rawM.length
+              : rawM && typeof rawM === 'object'
+                ? Object.keys(rawM).length
+                : 0;
+            return { id: d.id, memberCount: count };
+          });
+          manager.cloudDiagnostics.discoveredDocIds = foundDocs;
+        } catch {
+          // Abaikan jika list tidak diizinkan oleh rules
+        }
+        showToast(
+          `Dokumen "${firestorePath.docId}" tidak ada di koleksi "${firestorePath.collectionName}".`
+        );
+      }
+      manager.notify(false);
+    } catch (err) {
+      const friendly = formatFirebaseErrorFriendly(err);
+      manager.cloudDiagnostics.lastReadError = friendly;
+      manager.storageMode = 'CLOUD_ERROR';
+      manager.cloudError = friendly;
+      manager.notify(false);
+      showToast(friendly);
+    }
+  };
+
+  const handleConnectFirebase = (configObj) => {
+    connectFirebaseRuntime(configObj);
+    manager.hasReceivedInitialCloudSnapshot = false;
+    manager.isCloudConnected = false;
+    manager.storageMode = 'CLOUD_CONNECTING';
+    manager.cloudError = '';
+    manager.cloudDiagnostics.authUid = '';
+    manager.cloudDiagnostics.authStatus = 'WAITING_AUTH';
+    manager.cloudDiagnostics.docExists = null;
+    manager.cloudDiagnostics.discoveredDocIds = [];
+    manager.cloudDiagnostics.autoSeedBlockedReason = '';
+    setUser(null);
+    setCloudSessionKey((prev) => prev + 1);
+  };
+
+  useEffect(() => {
+    manager.pushService.registerServiceWorkerIfAvailable();
+    document.title = 'YehezkielHub — Yehezkiel Ministry 1997';
+
+    const applyFavicon = (href, type) => {
+      const existingIcons = document.querySelectorAll("link[rel*='icon']");
       existingIcons.forEach((el) => el.parentNode?.removeChild(el));
 
       const iconLink = document.createElement('link');
       iconLink.rel = 'icon';
-      iconLink.type = mimeType;
-      iconLink.href = hrefUrl;
+      if (type) iconLink.type = type;
+      iconLink.href = href;
       document.head.appendChild(iconLink);
 
-      const appleIcon = document.createElement('link');
-      appleIcon.rel = 'apple-touch-icon';
-      appleIcon.href = hrefUrl;
-      document.head.appendChild(appleIcon);
+      const appleLink = document.createElement('link');
+      appleLink.rel = 'apple-touch-icon';
+      appleLink.href = href;
+      document.head.appendChild(appleLink);
     };
 
     applyFavicon(DEFAULT_YEHEZKIEL_LOGO_URL, 'image/svg+xml');
@@ -9393,27 +9628,20 @@ function YehezkielHubShell() {
   useEffect(() => {
     if (!auth || !db) {
       manager.isCloudConnected = false;
-      manager.storageMode = 'LOCAL_ONLY';
+      manager.storageMode = 'FIREBASE_UNCONFIGURED';
+      manager.cloudDiagnostics.authStatus = 'DISABLED';
       manager.cloudError =
         firebaseInitError ||
         (firebaseConfigSource === 'NONE'
           ? 'DEFAULT_FIREBASE_CONFIG di src/App.jsx masih kosong.'
           : '');
-      manager.setCloudPersistenceHandler((serializedState) => {
-        try {
-          localStorage.setItem(
-            LOCAL_STORAGE_DB_KEY,
-            JSON.stringify(serializedState)
-          );
-        } catch (e) {
-          console.error('Gagal menyimpan ke localStorage:', e);
-        }
-      });
+      manager.setCloudPersistenceHandler(null);
       manager.notify(false);
       return;
     }
 
     manager.storageMode = 'CLOUD_CONNECTING';
+    manager.cloudDiagnostics.authStatus = 'SIGNING_IN';
     manager.notify(false);
 
     const initAuth = async () => {
@@ -9428,86 +9656,158 @@ function YehezkielHubShell() {
         }
       } catch (err) {
         console.error('Firebase Auth gagal:', err);
+        const friendly = formatFirebaseErrorFriendly(err);
         manager.isCloudConnected = false;
         manager.storageMode = 'CLOUD_ERROR';
-        manager.cloudError = err?.code || err?.message || 'Auth gagal';
+        manager.cloudError = friendly;
+        manager.cloudDiagnostics.authStatus = 'AUTH_ERROR';
         manager.notify(false);
       }
     };
     initAuth();
-    const unsubscribe = onAuthStateChanged(auth, setUser);
+    const unsubscribe = onAuthStateChanged(auth, (u) => {
+      setUser(u);
+      manager.cloudDiagnostics.authUid = u?.uid || '';
+      manager.cloudDiagnostics.authStatus = u ? 'AUTHENTICATED' : 'SIGNED_OUT';
+      manager.notify(false);
+    });
     return () => unsubscribe();
-  }, [manager]);
+  }, [manager, cloudSessionKey]);
 
   useEffect(() => {
     if (!user || !db) return;
 
+    let isCancelled = false;
+    const currentPath = `artifacts/${firestorePath.appId}/public/data/${firestorePath.collectionName}/${firestorePath.docId}`;
+    manager.cloudDiagnostics.firestorePath = currentPath;
+    manager.hasReceivedInitialCloudSnapshot = false;
+
     const storeDocRef = doc(
       db,
       'artifacts',
-      appId,
+      firestorePath.appId,
       'public',
       'data',
-      'koinonia_database',
-      CLOUD_DOC_ID
+      firestorePath.collectionName,
+      firestorePath.docId
     );
 
     manager.setCloudPersistenceHandler(async (serializedState) => {
       try {
-        await setDoc(storeDocRef, serializedState);
+        await setDoc(storeDocRef, sanitizeForFirestore(serializedState));
         manager.isCloudConnected = true;
         manager.storageMode = 'CLOUD_CONNECTED';
         manager.cloudError = '';
+        manager.cloudDiagnostics.lastWriteError = '';
+        manager.cloudDiagnostics.docExists = true;
         manager.lastCloudSyncISO = serializedState.updatedAt;
       } catch (err) {
         console.error('Gagal menyimpan ke Cloud Database:', err);
+        const friendly = formatFirebaseErrorFriendly(err);
         manager.storageMode = 'CLOUD_ERROR';
-        manager.cloudError = err?.code || err?.message || 'Write error';
+        manager.cloudError = friendly;
+        manager.cloudDiagnostics.lastWriteError = friendly;
         manager.notify(false);
       }
     });
 
     const unsubscribeSnapshot = onSnapshot(
       storeDocRef,
-      (docSnap) => {
+      async (docSnap) => {
+        if (isCancelled) return;
         manager.hasReceivedInitialCloudSnapshot = true;
         manager.isCloudConnected = true;
         manager.storageMode = 'CLOUD_CONNECTED';
         manager.cloudError = '';
+        manager.cloudDiagnostics.fromCache = docSnap.metadata?.fromCache ?? false;
+        manager.cloudDiagnostics.lastReadAtISO = new Date().toISOString();
+
         if (docSnap.exists()) {
+          manager.cloudDiagnostics.docExists = true;
+          manager.cloudDiagnostics.discoveredDocIds = [];
+          manager.cloudDiagnostics.autoSeedBlockedReason = '';
           manager.hydrateFromCloud(docSnap.data());
         } else {
-          const initialData = manager.serializeForCloud();
-          setDoc(storeDocRef, initialData).catch((err) => {
-            console.error('Gagal membuat dokumen awal Firestore:', err);
-            manager.storageMode = 'CLOUD_ERROR';
-            manager.cloudError =
-              err?.code || err?.message || 'Init write error';
-            manager.notify(false);
-          });
+          manager.cloudDiagnostics.docExists = false;
+          manager.cloudDiagnostics.rawMemberCount = 0;
+
+          // Jangan auto-seed dari hasil cache offline agar data server tidak tertimpa
+          if (!docSnap.metadata?.fromCache) {
+            try {
+              const colRef = collection(
+                db,
+                'artifacts',
+                firestorePath.appId,
+                'public',
+                'data',
+                firestorePath.collectionName
+              );
+              const colSnap = await getDocs(colRef);
+              if (isCancelled) return;
+              const foundDocs = colSnap.docs.map((d) => {
+                const rawM = d.data()?.members;
+                const count = Array.isArray(rawM)
+                  ? rawM.length
+                  : rawM && typeof rawM === 'object'
+                    ? Object.keys(rawM).length
+                    : 0;
+                return { id: d.id, memberCount: count };
+              });
+              manager.cloudDiagnostics.discoveredDocIds = foundDocs;
+              if (foundDocs.length > 0) {
+                manager.cloudDiagnostics.autoSeedBlockedReason =
+                  'Ditemukan dokumen lain di koleksi ini. Pilih salah satu agar data lama tidak tertimpa.';
+                manager.notify(false);
+                return;
+              }
+            } catch {
+              // Bila rules tidak mengizinkan operasi list, lanjut aman
+            }
+
+            if (isCancelled) return;
+            const initialData = manager.serializeForCloud();
+            setDoc(storeDocRef, sanitizeForFirestore(initialData)).catch(
+              (err) => {
+                console.error('Gagal membuat dokumen awal Firestore:', err);
+                const friendly = formatFirebaseErrorFriendly(err);
+                manager.storageMode = 'CLOUD_ERROR';
+                manager.cloudError = friendly;
+                manager.cloudDiagnostics.lastWriteError = friendly;
+                manager.notify(false);
+              }
+            );
+          }
           manager.notify(false);
         }
       },
       (err) => {
+        if (isCancelled) return;
         console.error('Cloud Database Listener Error:', err);
+        const friendly = formatFirebaseErrorFriendly(err);
         manager.isCloudConnected = false;
         manager.storageMode = 'CLOUD_ERROR';
-        manager.cloudError = err?.code || err?.message || 'Snapshot error';
+        manager.cloudError = friendly;
+        manager.cloudDiagnostics.lastReadError = friendly;
         manager.notify(false);
       }
     );
 
-    return () => unsubscribeSnapshot();
-  }, [user, manager]);
+    return () => {
+      isCancelled = true;
+      unsubscribeSnapshot();
+    };
+  }, [
+    user,
+    manager,
+    cloudSessionKey,
+    firestorePath.appId,
+    firestorePath.collectionName,
+    firestorePath.docId
+  ]);
 
   useEffect(() => {
     return manager.subscribe(() => setTick((t) => t + 1));
   }, [manager]);
-
-  const showToast = (msg) => {
-    setToast(msg);
-    setTimeout(() => setToast(null), 4000);
-  };
 
   const currentUser = manager.authService.getCurrentUser();
   const storageInfo = manager.getStorageStatusInfo();
@@ -9846,7 +10146,11 @@ function YehezkielHubShell() {
               <DatabaseAndJwtSecurityView
                 manager={manager}
                 currentUser={currentUser}
+                firestorePath={firestorePath}
+                onChangeFirestorePath={handleChangeFirestorePath}
+                onForceReload={handleForceReloadFromServer}
                 onToast={showToast}
+                onConnectFirebase={handleConnectFirebase}
               />
             )}
 
