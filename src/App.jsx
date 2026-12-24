@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, createContext, useContext } from 'react';
 import {
   Users,
   UserPlus,
@@ -52,7 +52,13 @@ import {
   Smartphone,
   Share,
   PlusSquare,
-  Volume2
+  Volume2,
+  Home,
+  Sun,
+  Moon,
+  LayoutGrid,
+  Maximize2,
+  Minimize2
 } from 'lucide-react';
 import { initializeApp } from 'firebase/app';
 import {
@@ -65,68 +71,140 @@ import {
   getFirestore,
   doc,
   setDoc,
-  collection,
   onSnapshot
 } from 'firebase/firestore';
 
 // ============================================================================
-// 0. INISIALISASI CLOUD DATABASE CONNECTION (CLEAN PRODUCTION STORE)
+// 1A. KONFIGURASI FIREBASE CLOUD, KONSTANTA DOMAIN & FUNGSI UTILITAS
 // ============================================================================
 
 const LOCAL_STORAGE_DB_KEY = 'yehezkielhub_clean_prod_v2';
-const LOCAL_STORAGE_SESSION_KEY = 'yehezkielhub_active_session_user_v2';
-const LOCAL_STORAGE_FIREBASE_CFG_KEY = 'yehezkielhub_custom_firebase_config_v2';
-const LOCAL_STORAGE_PUSH_CFG_KEY = 'yehezkielhub_webpush_config_v1';
+const LOCAL_STORAGE_SESSION_KEY = 'yehezkielhub_session_user_id_v1';
+const LOCAL_STORAGE_FIREBASE_CFG_KEY = 'yehezkielhub_firebase_config_v1';
+const LOCAL_STORAGE_VAPID_KEY = 'yehezkielhub_vapid_public_key_v1';
 const LOCAL_STORAGE_PUSHED_IDS_KEY = 'yehezkielhub_pushed_notif_ids_v1';
-const CLOUD_DOC_ID = 'main_store_clean_v2';
+const CLOUD_DOC_ID = 'main_fellowship_state_v1';
 
-function resolveFirebaseConfig() {
-  if (typeof __firebase_config !== 'undefined' && Boolean(__firebase_config)) {
-    try {
-      return JSON.parse(__firebase_config);
-    } catch {
-      // ignore
-    }
-  }
-  try {
-    const savedCustomCfg = localStorage.getItem(LOCAL_STORAGE_FIREBASE_CFG_KEY);
-    if (savedCustomCfg) {
-      const parsed = JSON.parse(savedCustomCfg);
-      if (parsed && parsed.apiKey && parsed.projectId) {
-        return parsed;
-      }
-    }
-  } catch {
-    // ignore
-  }
-  return {
-    apiKey: "AIzaSyCDs-2s8YQ4ZjwLKzUxIt9HHO3ulffIJ1M",
-    authDomain: "yehezkielhub.firebaseapp.com",
-    projectId: "yehezkielhub",
-    storageBucket: "yehezkielhub.firebasestorage.app",
-    messagingSenderId: "935026574566",
-    appId: "1:935026574566:web:7bb77d7090d7124bc3a727",
-    measurementId: "G-QZHSFSPBB2"
-  };
-}
-
-const firebaseConfig = resolveFirebaseConfig();
-const app = firebaseConfig ? initializeApp(firebaseConfig) : null;
-const auth = app ? getAuth(app) : null;
-const db = app ? getFirestore(app) : null;
-const appId =
-  typeof __app_id !== 'undefined' ? __app_id : 'yehezkielhub-local-app';
-
-// ============================================================================
-// 1. KONSTANTA & HELPER UTILITAS
-// ============================================================================
-
-const MEMBER_STATUS = {
-  PENDING: 'PENDING',
-  APPROVED: 'APPROVED',
-  REJECTED: 'REJECTED'
+// PENTING: Tempelkan firebaseConfig Anda DI SINI agar SEMUA perangkat
+// (HP Android, iPhone, Laptop, Vercel) otomatis terhubung ke Google Firestore Cloud
+// dan TIDAK jatuh ke Local Storage.
+// Anda bisa menyalin kode siap tempel dari menu: Database & JWT API (khusus Leader).
+const DEFAULT_FIREBASE_CONFIG = {
+  apiKey: '',
+  authDomain: '',
+  projectId: '',
+  storageBucket: '',
+  messagingSenderId: '',
+  appId: ''
 };
 
+// Resolusi App ID & Firebase Config
+const appId =
+  typeof __app_id !== 'undefined' && __app_id
+    ? __app_id
+    : 'yehezkielhub-default';
+
+function isValidFirebaseConfig(cfg) {
+  if (!cfg || typeof cfg !== 'object') return false;
+  const apiKey = String(cfg.apiKey || '').trim();
+  const projectId = String(cfg.projectId || '').trim();
+  if (!apiKey || !projectId) return false;
+  if (apiKey.includes('ISI_') || projectId.includes('ISI_')) return false;
+  return true;
+}
+
+/**
+ * Mengurai input JSON maupun potongan JS object langsung dari Firebase Console
+ * tanpa menggunakan eval().
+ */
+function parseFirebaseConfigInput(rawText) {
+  const trimmed = String(rawText || '').trim();
+  if (!trimmed) return null;
+  try {
+    return JSON.parse(trimmed);
+  } catch {
+    const withoutLineComments = trimmed.replace(/^\s*\/\/.*$/gm, '');
+    const startIdx = withoutLineComments.indexOf('{');
+    const endIdx = withoutLineComments.lastIndexOf('}');
+    if (startIdx === -1 || endIdx === -1 || endIdx <= startIdx) {
+      throw new Error('Tidak ditemukan objek konfigurasi { ... } yang valid.');
+    }
+    const objectSlice = withoutLineComments.slice(startIdx, endIdx + 1);
+    const normalizedJson = objectSlice
+      .replace(
+        /([{,\n]\s*)([a-zA-Z_][a-zA-Z0-9_]*)\s*:(?=\s*(?:['"0-9-]|true|false|null))/g,
+        '$1"$2":'
+      )
+      .replace(/:\s*'([^']*)'/g, ': "$1"')
+      .replace(/,\s*}/g, '}');
+    return JSON.parse(normalizedJson);
+  }
+}
+
+function loadResolvedFirebaseConfig() {
+  try {
+    if (typeof __firebase_config !== 'undefined' && __firebase_config) {
+      const parsed =
+        typeof __firebase_config === 'string'
+          ? JSON.parse(__firebase_config)
+          : __firebase_config;
+      if (isValidFirebaseConfig(parsed)) {
+        return { config: parsed, source: 'GLOBAL_ENV' };
+      }
+    }
+  } catch (err) {
+    console.warn('Gagal membaca __firebase_config global:', err);
+  }
+
+  if (isValidFirebaseConfig(DEFAULT_FIREBASE_CONFIG)) {
+    return { config: DEFAULT_FIREBASE_CONFIG, source: 'HARDCODED_CODE' };
+  }
+
+  try {
+    const savedRaw = localStorage.getItem(LOCAL_STORAGE_FIREBASE_CFG_KEY);
+    if (savedRaw) {
+      const parsed = JSON.parse(savedRaw);
+      if (isValidFirebaseConfig(parsed)) {
+        return { config: parsed, source: 'LOCAL_STORAGE_UI' };
+      }
+    }
+  } catch (err) {
+    console.warn('Gagal membaca konfigurasi Firebase lokal:', err);
+  }
+
+  return { config: null, source: 'NONE' };
+}
+
+let firebaseApp = null;
+let auth = null;
+let db = null;
+let firebaseConfigSource = 'NONE';
+let firebaseProjectId = '';
+let firebaseInitError = '';
+
+try {
+  const resolved = loadResolvedFirebaseConfig();
+  firebaseConfigSource = resolved.source;
+  if (resolved.config && isValidFirebaseConfig(resolved.config)) {
+    firebaseApp = initializeApp(resolved.config);
+    auth = getAuth(firebaseApp);
+    db = getFirestore(firebaseApp);
+    firebaseProjectId = String(resolved.config.projectId || '').trim();
+  }
+} catch (err) {
+  console.warn(
+    'Inisialisasi Firebase gagal (kembali ke mode database lokal):',
+    err
+  );
+  firebaseApp = null;
+  auth = null;
+  db = null;
+  firebaseConfigSource = 'NONE';
+  firebaseProjectId = '';
+  firebaseInitError = err?.message || 'Konfigurasi Firebase tidak valid.';
+}
+
+// Enum / Konstanta Peran Pengurus Persekutuan
 const COMMITTEE_ROLES = {
   LEADER: 'LEADER',
   SEKRETARIS: 'SEKRETARIS',
@@ -136,42 +214,45 @@ const COMMITTEE_ROLES = {
   NONE: 'NONE'
 };
 
-const ACADEMIC_STATUS = {
-  MAHASISWA_AKTIF: 'Mahasiswa Aktif',
-  ALUMNI: 'Alumni'
+// Enum Status Validasi Keanggotaan
+const MEMBER_STATUS = {
+  PENDING: 'PENDING',
+  APPROVED: 'APPROVED',
+  REJECTED: 'REJECTED'
 };
 
-const MINISTRY_SERVICE_ROLES = [
-  'Worship Leader (WL)',
-  'Pengkhotbah / Pembicara',
-  'Singer',
-  'Pemusik',
-  'Usher / Penyambut',
-  'Multimedia & Sound',
-  'Doa Syafaat'
-];
-
-const PRAYER_VISIBILITY = {
-  PUBLIC: 'PUBLIC',
-  MENTOR_LEADER: 'MENTOR_LEADER'
-};
-
-const FINANCE_TYPES = {
-  INCOME: 'PEMASUKAN',
-  EXPENSE: 'PENGELUARAN'
-};
-
+// Enum Status Pengajuan Perubahan Pembimbing
 const REQUEST_STATUS = {
   PENDING: 'PENDING',
   APPROVED: 'APPROVED',
   REJECTED: 'REJECTED'
 };
 
+// Enum Status Waktu Acara
 const EVENT_STATUS = {
   AKAN_DATANG: 'Akan datang',
   SUDAH_BERLALU: 'Sudah berlalu'
 };
 
+// Enum Status Akademik Anggota
+const ACADEMIC_STATUS = {
+  MAHASISWA_AKTIF: 'Mahasiswa Aktif',
+  ALUMNI: 'Alumni'
+};
+
+// Enum Visibilitas Pokok Doa
+const PRAYER_VISIBILITY = {
+  PUBLIC: 'PUBLIC',
+  MENTOR_LEADER: 'MENTOR_LEADER'
+};
+
+// Enum Jenis Transaksi Kas & Persembahan
+const FINANCE_TYPES = {
+  INCOME: 'PEMASUKAN',
+  EXPENSE: 'PENGELUARAN'
+};
+
+// Pilihan Buku Kurikulum Pemuridan
 const DISCIPLESHIP_BOOK_OPTIONS = [
   'BDK-1',
   'BDK-2',
@@ -182,351 +263,294 @@ const DISCIPLESHIP_BOOK_OPTIONS = [
   'Lain-lain'
 ];
 
-const POSTER_THEMES = [
-  { id: 'ROYAL_WORSHIP', label: 'Ibadah Raya (Indigo & Gold)' },
-  { id: 'EMERALD_GROWTH', label: 'Pemuridan Kampus (Emerald & Teal)' },
-  { id: 'SUNSET_PRAISE', label: 'Malam Puji & Doa (Rose & Amber)' },
-  { id: 'OCEAN_REVIVAL', label: 'KKR & Misi (Blue & Cyan)' }
+// Pilihan Peran Pelayan Ibadah (Ministry Roster)
+const MINISTRY_SERVICE_ROLES = [
+  'Worship Leader (WL)',
+  'Pengkhotbah',
+  'Singer',
+  'Pemusik',
+  'Usher',
+  'Multimedia',
+  'Doa Syafaat'
 ];
 
-// Logo Resmi YEHEZKIEL MINISTRY 1997 (SVG Vektor Presisi Tinggi + Support /logo.jpg)
-const YEHEZKIEL_MINISTRY_LOGO_SVG = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 500 500" width="500" height="500">
-  <rect width="500" height="500" rx="48" fill="#ffffff"/>
-  <defs>
-    <path id="textArcLeft" d="M 42 146 Q 150 132 246 80" />
-    <path id="textArcRight" d="M 254 80 Q 350 132 458 146" />
-  </defs>
+// Tema Poster Acara Otomatis (SVG Data URL)
+const POSTER_THEMES = [
+  {
+    id: 'ROYAL_WORSHIP',
+    label: 'Royal Worship (Indigo & Emas)',
+    startColor: '#1e1b4b',
+    endColor: '#312e81',
+    accentColor: '#fbbf24'
+  },
+  {
+    id: 'EMERALD_FELLOWSHIP',
+    label: 'Emerald Fellowship (Hijau & Teal)',
+    startColor: '#064e3b',
+    endColor: '#0f766e',
+    accentColor: '#6ee7b7'
+  },
+  {
+    id: 'CRIMSON_GRACE',
+    label: 'Crimson Grace (Marun & Mawar)',
+    startColor: '#4c0519',
+    endColor: '#881337',
+    accentColor: '#fda4af'
+  },
+  {
+    id: 'MIDNIGHT_PRAYER',
+    label: 'Midnight Prayer (Hitam & Perak)',
+    startColor: '#09090b',
+    endColor: '#27272a',
+    accentColor: '#a5b4fc'
+  }
+];
 
-  <text font-family="Georgia, 'Times New Roman', serif" font-size="34" font-weight="bold" fill="#ffffff" stroke="#111111" stroke-width="2.2" letter-spacing="2">
-    <textPath href="#textArcLeft" startOffset="4%">YEHEZKIEL</textPath>
-  </text>
-  <text font-family="Georgia, 'Times New Roman', serif" font-size="34" font-weight="bold" fill="#ffffff" stroke="#111111" stroke-width="2.2" letter-spacing="2">
-    <textPath href="#textArcRight" startOffset="4%">MINISTRY</textPath>
-  </text>
-
-  <path d="M 115 152 Q 185 138 242 98" fill="none" stroke="#111111" stroke-width="2.5"/>
-  <path d="M 130 156 Q 190 142 245 104" fill="none" stroke="#111111" stroke-width="1.5"/>
-  <path d="M 385 152 Q 315 138 258 98" fill="none" stroke="#111111" stroke-width="2.5"/>
-  <path d="M 370 156 Q 310 142 255 104" fill="none" stroke="#111111" stroke-width="1.5"/>
-
-  <path d="M 52 158 Q 165 154 250 112 Q 335 154 448 158 C 450 285 402 385 250 472 C 98 385 50 285 52 158 Z" fill="#ffffff" stroke="#111111" stroke-width="5" stroke-linejoin="round"/>
-  <path d="M 56 162 Q 165 158 250 117 Q 335 158 444 162 C 446 282 400 380 250 466 C 100 380 54 282 56 162 Z" fill="none" stroke="#111111" stroke-width="1.6"/>
-  <path d="M 80 182 Q 175 176 250 138 Q 325 176 420 182 C 420 282 378 366 250 442 C 122 366 80 282 80 182 Z" fill="#ffffff" stroke="#111111" stroke-width="3.5" stroke-linejoin="round"/>
-
-  <line x1="162" y1="416" x2="225" y2="456" stroke="#111111" stroke-width="5"/>
-  <line x1="338" y1="416" x2="275" y2="456" stroke="#111111" stroke-width="5"/>
-  <line x1="108" y1="316" x2="392" y2="316" stroke="#111111" stroke-width="4"/>
-
-  <g stroke="#111111" stroke-width="1.5" fill="#ffffff">
-    <circle cx="156" cy="182" r="7"/><circle cx="176" cy="182" r="7"/><circle cx="196" cy="182" r="7"/>
-    <circle cx="144" cy="198" r="7.5"/><circle cx="165" cy="198" r="7.5"/><circle cx="186" cy="198" r="7.5"/><circle cx="206" cy="198" r="7.5"/>
-    <circle cx="132" cy="215" r="8"/><circle cx="154" cy="215" r="8"/><circle cx="176" cy="215" r="8"/><circle cx="198" cy="215" r="8"/>
-    <g transform="translate(106, 232)">
-      <circle cx="12" cy="6" r="8.5"/>
-      <line x1="12" y1="15" x2="12" y2="44" stroke-width="2.5"/>
-      <path d="M 3 22 Q 12 26 21 22 M 4 29 Q 12 33 20 29 M 5 36 Q 12 39 19 36" fill="none"/>
-      <line x1="3" y1="20" x2="0" y2="44"/><line x1="21" y1="20" x2="24" y2="44"/>
-      <line x1="7" y1="44" x2="6" y2="76" stroke-width="2"/><line x1="17" y1="44" x2="18" y2="76" stroke-width="2"/>
-    </g>
-    <g transform="translate(136, 232)">
-      <circle cx="12" cy="6" r="8.5"/>
-      <line x1="12" y1="15" x2="12" y2="44" stroke-width="2.5"/>
-      <path d="M 3 22 Q 12 26 21 22 M 4 29 Q 12 33 20 29 M 5 36 Q 12 39 19 36" fill="none"/>
-      <line x1="3" y1="20" x2="0" y2="44"/><line x1="21" y1="20" x2="24" y2="44"/>
-      <line x1="7" y1="44" x2="6" y2="76" stroke-width="2"/><line x1="17" y1="44" x2="18" y2="76" stroke-width="2"/>
-    </g>
-    <g transform="translate(166, 232)">
-      <circle cx="12" cy="6" r="8.5"/>
-      <line x1="12" y1="15" x2="12" y2="44" stroke-width="2.5"/>
-      <path d="M 3 22 Q 12 26 21 22 M 4 29 Q 12 33 20 29 M 5 36 Q 12 39 19 36" fill="none"/>
-      <line x1="3" y1="20" x2="0" y2="44"/><line x1="21" y1="20" x2="24" y2="44"/>
-      <line x1="7" y1="44" x2="6" y2="76" stroke-width="2"/><line x1="17" y1="44" x2="18" y2="76" stroke-width="2"/>
-    </g>
-  </g>
-
-  <g stroke="#111111" stroke-width="1.5" fill="#ffffff">
-    <circle cx="304" cy="182" r="7"/><circle cx="324" cy="182" r="7"/><circle cx="344" cy="182" r="7"/>
-    <circle cx="294" cy="198" r="7.5"/><circle cx="314" cy="198" r="7.5"/><circle cx="335" cy="198" r="7.5"/><circle cx="356" cy="198" r="7.5"/>
-    <circle cx="302" cy="215" r="8"/><circle cx="324" cy="215" r="8"/><circle cx="346" cy="215" r="8"/><circle cx="368" cy="215" r="8"/>
-    <g transform="translate(310, 232)">
-      <circle cx="12" cy="6" r="8.5"/>
-      <line x1="12" y1="15" x2="12" y2="44" stroke-width="2.5"/>
-      <path d="M 3 22 Q 12 26 21 22 M 4 29 Q 12 33 20 29 M 5 36 Q 12 39 19 36" fill="none"/>
-      <line x1="3" y1="20" x2="0" y2="44"/><line x1="21" y1="20" x2="24" y2="44"/>
-      <line x1="7" y1="44" x2="6" y2="76" stroke-width="2"/><line x1="17" y1="44" x2="18" y2="76" stroke-width="2"/>
-    </g>
-    <g transform="translate(340, 232)">
-      <circle cx="12" cy="6" r="8.5"/>
-      <line x1="12" y1="15" x2="12" y2="44" stroke-width="2.5"/>
-      <path d="M 3 22 Q 12 26 21 22 M 4 29 Q 12 33 20 29 M 5 36 Q 12 39 19 36" fill="none"/>
-      <line x1="3" y1="20" x2="0" y2="44"/><line x1="21" y1="20" x2="24" y2="44"/>
-      <line x1="7" y1="44" x2="6" y2="76" stroke-width="2"/><line x1="17" y1="44" x2="18" y2="76" stroke-width="2"/>
-    </g>
-    <g transform="translate(370, 232)">
-      <circle cx="12" cy="6" r="8.5"/>
-      <line x1="12" y1="15" x2="12" y2="44" stroke-width="2.5"/>
-      <path d="M 3 22 Q 12 26 21 22 M 4 29 Q 12 33 20 29 M 5 36 Q 12 39 19 36" fill="none"/>
-      <line x1="3" y1="20" x2="0" y2="44"/><line x1="21" y1="20" x2="24" y2="44"/>
-      <line x1="7" y1="44" x2="6" y2="76" stroke-width="2"/><line x1="17" y1="44" x2="18" y2="76" stroke-width="2"/>
-    </g>
-  </g>
-
-  <g stroke="#111111" stroke-width="2.5" fill="#ffffff">
-    <path d="M 272 206 L 302 162 L 312 170 L 282 214 Z" fill="#e4e4e7"/>
-    <path d="M 264 196 L 296 220 L 291 227 L 259 203 Z" fill="#111111"/>
-  </g>
-
-  <g stroke="#111111" stroke-width="2.4" fill="#ffffff">
-    <path d="M 228 190 Q 250 176 272 190 L 270 214 Q 250 222 230 214 Z" fill="#f4f4f5"/>
-    <line x1="236" y1="196" x2="264" y2="196"/>
-    <line x1="250" y1="178" x2="250" y2="230" stroke-width="3"/>
-    <path d="M 192 252 Q 212 224 250 232 Q 288 224 308 252 Q 294 282 250 292 Q 206 282 192 252 Z" fill="#ffffff" stroke-width="3"/>
-    <path d="M 204 248 Q 250 278 296 248" fill="none" stroke-width="4"/>
-    <line x1="250" y1="232" x2="250" y2="318" stroke-width="4"/>
-    <path d="M 230 315 Q 250 298 272 315 Q 282 342 264 362 Q 250 350 232 362 Q 220 340 230 315 Z" fill="#111111"/>
-    <path d="M 218 290 L 208 395 M 282 290 L 292 395" fill="none" stroke-width="2.5"/>
-    <polygon points="250,390 274,412 250,435 226,412" fill="#e4e4e7" stroke="#111111" stroke-width="2"/>
-  </g>
-
-  <text x="190" y="366" font-family="Georgia, 'Times New Roman', serif" font-size="38" font-weight="bold" fill="#ffffff" stroke="#111111" stroke-width="2" text-anchor="middle" transform="rotate(-12 190 356)">19</text>
-  <text x="312" y="366" font-family="Georgia, 'Times New Roman', serif" font-size="38" font-weight="bold" fill="#ffffff" stroke="#111111" stroke-width="2" text-anchor="middle" transform="rotate(12 312 356)">97</text>
-</svg>`;
-
-const DEFAULT_YEHEZKIEL_LOGO_URL = `data:image/svg+xml;utf8,${encodeURIComponent(
-  YEHEZKIEL_MINISTRY_LOGO_SVG
-)}`;
-
-function BrandLogo({ sizeClass = 'w-12 h-12', customLogoUrl = '' }) {
-  const [imgSrc, setImgSrc] = useState(
-    customLogoUrl || DEFAULT_YEHEZKIEL_LOGO_URL
-  );
-
-  useEffect(() => {
-    if (customLogoUrl) {
-      setImgSrc(customLogoUrl);
-    } else {
-      setImgSrc(DEFAULT_YEHEZKIEL_LOGO_URL);
-    }
-  }, [customLogoUrl]);
-
-  return (
-    <div
-      className={`${sizeClass} rounded-2xl bg-white p-1 flex items-center justify-center shadow-lg shadow-black/40 border border-zinc-700 shrink-0 overflow-hidden`}
-    >
-      <img
-        src={imgSrc}
-        alt="Yehezkiel Ministry 1997 Logo"
-        onError={() => setImgSrc(DEFAULT_YEHEZKIEL_LOGO_URL)}
-        className="w-full h-full object-contain"
-      />
-    </div>
-  );
+/**
+ * Menghasilkan tanggal ISO lokal (YYYY-MM-DD) dengan offset hari tertentu.
+ * Menghindari pergeseran zona waktu UTC pada waktu pagi di WIB (UTC+7).
+ */
+function getOffsetDateISO(offsetDays = 0) {
+  const date = new Date();
+  date.setDate(date.getDate() + Number(offsetDays || 0));
+  const yyyy = date.getFullYear();
+  const mm = String(date.getMonth() + 1).padStart(2, '0');
+  const dd = String(date.getDate()).padStart(2, '0');
+  return `${yyyy}-${mm}-${dd}`;
 }
 
+/**
+ * Memformat string tanggal YYYY-MM-DD ke format tanggal Indonesia lengkap.
+ */
 function formatDateID(dateStr) {
   if (!dateStr) return '-';
-  try {
-    const d = new Date(dateStr);
-    if (Number.isNaN(d.getTime())) return dateStr;
-    return d.toLocaleDateString('id-ID', {
-      day: '2-digit',
-      month: 'long',
-      year: 'numeric'
-    });
-  } catch {
-    return dateStr;
+  const months = [
+    'Januari',
+    'Februari',
+    'Maret',
+    'April',
+    'Mei',
+    'Juni',
+    'Juli',
+    'Agustus',
+    'September',
+    'Oktober',
+    'November',
+    'Desember'
+  ];
+  const parts = String(dateStr).split('-');
+  if (parts.length !== 3) return String(dateStr);
+  const year = parts[0];
+  const monthIdx = Number(parts[1]) - 1;
+  const day = Number(parts[2]);
+  if (Number.isNaN(monthIdx) || !months[monthIdx] || Number.isNaN(day)) {
+    return String(dateStr);
   }
+  return `${day} ${months[monthIdx]} ${year}`;
 }
 
-function formatDateTimeID(dateStr) {
-  if (!dateStr) return '-';
+/**
+ * Memformat ISO timestamp ke format tanggal & jam singkat Indonesia.
+ */
+function formatDateTimeID(isoStr) {
+  if (!isoStr) return '-';
   try {
-    const d = new Date(dateStr);
-    if (Number.isNaN(d.getTime())) return dateStr;
-    return d.toLocaleString('id-ID', {
+    const dt = new Date(isoStr);
+    if (Number.isNaN(dt.getTime())) return String(isoStr);
+    return new Intl.DateTimeFormat('id-ID', {
       day: '2-digit',
       month: 'short',
       year: 'numeric',
       hour: '2-digit',
       minute: '2-digit'
-    });
+    }).format(dt);
   } catch {
-    return dateStr;
+    return String(isoStr);
   }
 }
 
+/**
+ * Memformat angka ke mata uang Rupiah (IDR).
+ */
 function formatRupiah(amount) {
-  const num = Number(amount || 0);
-  return new Intl.NumberFormat('id-ID', {
-    style: 'currency',
-    currency: 'IDR',
-    maximumFractionDigits: 0
-  }).format(num);
+  try {
+    return new Intl.NumberFormat('id-ID', {
+      style: 'currency',
+      currency: 'IDR',
+      maximumFractionDigits: 0
+    }).format(Number(amount || 0));
+  } catch {
+    return `Rp ${Number(amount || 0).toLocaleString('id-ID')}`;
+  }
 }
 
-function downloadCsvFile(filename, headers, rows) {
-  const escapeCsvCell = (val) => {
-    const str = String(val ?? '').replace(/"/g, '""');
-    return `"${str}"`;
-  };
-  const csvContent = [
-    headers.map(escapeCsvCell).join(','),
-    ...rows.map((r) => r.map(escapeCsvCell).join(','))
-  ].join('\r\n');
-
-  const blob = new Blob(['\uFEFF' + csvContent], {
-    type: 'text/csv;charset=utf-8;'
-  });
-  const url = URL.createObjectURL(blob);
-  const a = document.createElement('a');
-  a.href = url;
-  a.download = filename;
-  document.body.appendChild(a);
-  a.click();
-  document.body.removeChild(a);
-  URL.revokeObjectURL(url);
+/**
+ * Meng-escape karakter khusus XML agar aman digunakan dalam SVG Data URL.
+ */
+function escapeXml(str) {
+  return String(str || '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&apos;');
 }
 
-function downloadTextFile(filename, content, mimeType = 'text/plain;charset=utf-8') {
-  const blob = new Blob([content], { type: mimeType });
-  const url = URL.createObjectURL(blob);
-  const a = document.createElement('a');
-  a.href = url;
-  a.download = filename;
-  document.body.appendChild(a);
-  a.click();
-  document.body.removeChild(a);
-  URL.revokeObjectURL(url);
-}
-
-function getOffsetDateISO(daysOffset = 0) {
-  const d = new Date();
-  d.setDate(d.getDate() + daysOffset);
-  const yyyy = d.getFullYear();
-  const mm = String(d.getMonth() + 1).padStart(2, '0');
-  const dd = String(d.getDate()).padStart(2, '0');
-  return `${yyyy}-${mm}-${dd}`;
-}
-
+/**
+ * Menghasilkan poster acara otomatis berbentuk SVG Data URL tanpa ketergantungan URL eksternal.
+ */
 function generatePosterSvgDataUrl({
-  title = 'Ibadah Raya Persekutuan',
+  title = 'Acara Persekutuan',
   eventDate = '',
   eventTime = '',
   location = '',
-  divisionName = 'Acara & Ibadah',
+  divisionName = 'YehezkielHub',
   themeId = 'ROYAL_WORSHIP'
-}) {
-  const palettes = {
-    ROYAL_WORSHIP: {
-      c1: '#1e1b4b',
-      c2: '#31104b',
-      c3: '#0f172a',
-      accent: '#fbbf24',
-      tag: 'IBADAH RAYA PERSEKUTUAN'
-    },
-    EMERALD_GROWTH: {
-      c1: '#064e3b',
-      c2: '#134e4a',
-      c3: '#0f172a',
-      accent: '#34d399',
-      tag: 'PERSEKUTUAN & PEMURIDAN'
-    },
-    SUNSET_PRAISE: {
-      c1: '#881337',
-      c2: '#78350f',
-      c3: '#0f172a',
-      accent: '#fb7185',
-      tag: 'PRAISE & WORSHIP NIGHT'
-    },
-    OCEAN_REVIVAL: {
-      c1: '#0c4a6e',
-      c2: '#1e3a8a',
-      c3: '#0f172a',
-      accent: '#38bdf8',
-      tag: 'KEBAKTIAN KEBANGUNAN ROHANI'
+} = {}) {
+  const theme =
+    POSTER_THEMES.find((t) => t.id === themeId) || POSTER_THEMES[0];
+  const safeTitle = escapeXml(String(title).slice(0, 42));
+  const safeDivision = escapeXml(String(divisionName).toUpperCase().slice(0, 28));
+  const safeMeta = escapeXml(
+    [eventDate, eventTime].filter(Boolean).join(' • ').slice(0, 48)
+  );
+  const safeLocation = escapeXml(String(location).slice(0, 48));
+
+  const svg = `
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 800 450" width="800" height="450">
+      <defs>
+        <linearGradient id="bgGrad" x1="0%" y1="0%" x2="100%" y2="100%">
+          <stop offset="0%" stop-color="${theme.startColor}" />
+          <stop offset="100%" stop-color="${theme.endColor}" />
+        </linearGradient>
+      </defs>
+      <rect width="800" height="450" fill="url(#bgGrad)" />
+      <circle cx="690" cy="85" r="150" fill="${theme.accentColor}" fill-opacity="0.12" />
+      <circle cx="110" cy="390" r="130" fill="#ffffff" fill-opacity="0.06" />
+      <path d="M58 68 L118 68" stroke="${theme.accentColor}" stroke-width="4" stroke-linecap="round" />
+      <text x="58" y="102" fill="${theme.accentColor}" font-family="system-ui, -apple-system, sans-serif" font-size="18" font-weight="800" letter-spacing="3">${safeDivision}</text>
+      <text x="58" y="210" fill="#ffffff" font-family="system-ui, -apple-system, sans-serif" font-size="44" font-weight="900">${safeTitle}</text>
+      <text x="58" y="280" fill="#e4e4e7" font-family="system-ui, -apple-system, sans-serif" font-size="22" font-weight="600">${safeMeta}</text>
+      <text x="58" y="320" fill="${theme.accentColor}" font-family="system-ui, -apple-system, sans-serif" font-size="20" font-weight="600">${safeLocation}</text>
+      <text x="58" y="398" fill="#ffffff" fill-opacity="0.55" font-family="system-ui, -apple-system, sans-serif" font-size="15" font-weight="700" letter-spacing="2">YEHEZKIEL MINISTRY 1997 • YEHEZKIELHUB</text>
+    </svg>
+  `.trim();
+
+  return `data:image/svg+xml;charset=UTF-8,${encodeURIComponent(svg)}`;
+}
+
+/**
+ * Mengunduh file teks umum (mis. manifest.json / sw.js).
+ */
+function downloadTextFile(filename, content, mimeType = 'text/plain;charset=utf-8') {
+  try {
+    const blob = new Blob([content], { type: mimeType });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = filename;
+    document.body.appendChild(link);
+    link.click();
+    document.body.removeChild(link);
+    URL.revokeObjectURL(url);
+  } catch (err) {
+    console.error('Gagal mengunduh file:', err);
+  }
+}
+
+/**
+ * Mengunduh data tabel ke format CSV (UTF-8 BOM agar terbaca rapi di Microsoft Excel).
+ */
+function downloadCsvFile(filename, headers = [], rows = []) {
+  const escapeCell = (val) => {
+    const str = String(val ?? '');
+    if (/[",\n\r]/.test(str)) {
+      return `"${str.replace(/"/g, '""')}"`;
     }
+    return str;
   };
-  const pal = palettes[themeId] || palettes.ROYAL_WORSHIP;
-  const esc = (str) =>
-    String(str || '')
-      .replace(/&/g, '&amp;')
-      .replace(/</g, '&lt;')
-      .replace(/>/g, '&gt;')
-      .replace(/"/g, '&quot;');
-
-  const cleanTitle = esc(title);
-  const line1 = cleanTitle.slice(0, 30);
-  const line2 = cleanTitle.length > 30 ? cleanTitle.slice(30, 60) : '';
-  const cleanDate = esc(eventDate);
-  const cleanTime = esc(eventTime);
-  const cleanLoc = esc(location).slice(0, 48);
-  const cleanDiv = esc(divisionName);
-
-  const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 800 480" width="800" height="480">
-    <defs>
-      <linearGradient id="bg" x1="0%" y1="0%" x2="100%" y2="100%">
-        <stop offset="0%" stop-color="${pal.c1}"/>
-        <stop offset="55%" stop-color="${pal.c2}"/>
-        <stop offset="100%" stop-color="${pal.c3}"/>
-      </linearGradient>
-    </defs>
-    <rect width="800" height="480" fill="url(#bg)"/>
-    <circle cx="710" cy="80" r="170" fill="${pal.accent}" opacity="0.12"/>
-    <circle cx="80" cy="430" r="200" fill="${pal.accent}" opacity="0.08"/>
-    <rect x="44" y="38" width="712" height="404" rx="26" fill="none" stroke="rgba(255,255,255,0.18)" stroke-width="2"/>
-    <rect x="76" y="72" width="270" height="32" rx="16" fill="${pal.accent}"/>
-    <text x="211" y="93" font-family="sans-serif" font-size="12" font-weight="800" fill="#0f172a" text-anchor="middle" letter-spacing="1.2">${pal.tag}</text>
-    <text x="76" y="172" font-family="sans-serif" font-size="34" font-weight="900" fill="#ffffff">${line1}</text>
-    ${line2 ? `<text x="76" y="216" font-family="sans-serif" font-size="30" font-weight="800" fill="#f8fafc">${line2}</text>` : ''}
-    <line x1="76" y1="250" x2="340" y2="250" stroke="${pal.accent}" stroke-width="4" stroke-linecap="round"/>
-    <text x="76" y="302" font-family="sans-serif" font-size="19" font-weight="700" fill="${pal.accent}">📅 ${cleanDate}   •   ⏰ ${cleanTime}</text>
-    <text x="76" y="344" font-family="sans-serif" font-size="17" font-weight="600" fill="#e2e8f0">📍 ${cleanLoc}</text>
-    <text x="76" y="405" font-family="sans-serif" font-size="13" font-weight="700" fill="#94a3b8" letter-spacing="1">DIVISI ${cleanDiv.toUpperCase()} • YEHEZKIELHUB</text>
-  </svg>`;
-
-  return `data:image/svg+xml;utf8,${encodeURIComponent(svg)}`;
+  const csvLines = [
+    headers.map(escapeCell).join(','),
+    ...rows.map((row) => row.map(escapeCell).join(','))
+  ];
+  const bomContent = `\uFEFF${csvLines.join('\r\n')}`;
+  downloadTextFile(filename, bomContent, 'text/csv;charset=utf-8;');
 }
 
 // ============================================================================
-// 1B. SERVICE WORKER, PWA & WEB PUSH NOTIFICATION ENGINE (ANDROID & iOS)
+// 1B. LOGO YEHEZKIEL MINISTRY, WEB PUSH NOTIFICATION & ERROR BOUNDARY
 // ============================================================================
+
+const DEFAULT_YEHEZKIEL_LOGO_SVG = `
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 240 240" width="240" height="240">
+  <rect width="240" height="240" rx="44" fill="#ffffff" />
+  <path d="M28 60 Q72 42 120 34 Q168 42 212 60 L204 128 Q194 186 120 220 Q46 186 36 128 Z" fill="#ffffff" stroke="#111111" stroke-width="4.5" stroke-linejoin="round" />
+  <path d="M38 68 Q78 52 120 45 Q162 52 202 68 L195 126 Q186 177 120 208 Q54 177 45 126 Z" fill="none" stroke="#111111" stroke-width="1.8" />
+  <text x="72" y="34" transform="rotate(-14 72 34)" text-anchor="middle" font-family="Georgia, serif" font-size="16" font-weight="700" fill="#111111" letter-spacing="1.2">YEHEZKIEL</text>
+  <text x="168" y="34" transform="rotate(14 168 34)" text-anchor="middle" font-family="Georgia, serif" font-size="16" font-weight="700" fill="#111111" letter-spacing="1.2">MINISTRY</text>
+  <line x1="48" y1="142" x2="192" y2="142" stroke="#111111" stroke-width="1.6" />
+  <path d="M120 68 L138 78 L133 116 L120 132 L107 116 L102 78 Z" fill="#111111" />
+  <path d="M120 75 L128 81 L125 110 L120 120 L115 110 L112 81 Z" fill="#ffffff" />
+  <path d="M113 136 L127 136 L123 186 L120 194 L117 186 Z" fill="#111111" />
+  <line x1="104" y1="104" x2="136" y2="104" stroke="#111111" stroke-width="3" />
+  <path d="M133 88 L156 66" stroke="#111111" stroke-width="3.5" stroke-linecap="round" />
+  <circle cx="82" cy="108" r="7" fill="none" stroke="#111111" stroke-width="2" />
+  <circle cx="67" cy="118" r="6" fill="none" stroke="#111111" stroke-width="1.8" />
+  <circle cx="158" cy="108" r="7" fill="none" stroke="#111111" stroke-width="2" />
+  <circle cx="173" cy="118" r="6" fill="none" stroke="#111111" stroke-width="1.8" />
+  <line x1="82" y1="115" x2="82" y2="138" stroke="#111111" stroke-width="2" />
+  <line x1="158" y1="115" x2="158" y2="138" stroke="#111111" stroke-width="2" />
+  <text x="86" y="168" text-anchor="middle" font-family="Georgia, serif" font-size="22" font-weight="700" fill="#111111">19</text>
+  <text x="154" y="168" text-anchor="middle" font-family="Georgia, serif" font-size="22" font-weight="700" fill="#111111">97</text>
+</svg>
+`.trim();
+
+const DEFAULT_YEHEZKIEL_LOGO_URL = `data:image/svg+xml;charset=UTF-8,${encodeURIComponent(
+  DEFAULT_YEHEZKIEL_LOGO_SVG
+)}`;
+
+function BrandLogo({ sizeClass = 'w-12 h-12', className = '' }) {
+  const [imgSrc, setImgSrc] = useState('/logo.jpg');
+  return (
+    <div
+      className={`${sizeClass} rounded-2xl bg-white p-1 border border-zinc-300/60 shadow-md flex items-center justify-center overflow-hidden shrink-0 ${className}`}
+    >
+      <img
+        src={imgSrc}
+        alt="Logo Yehezkiel Ministry 1997"
+        className="w-full h-full object-contain"
+        onError={() => {
+          if (imgSrc !== DEFAULT_YEHEZKIEL_LOGO_URL) {
+            setImgSrc(DEFAULT_YEHEZKIEL_LOGO_URL);
+          }
+        }}
+      />
+    </div>
+  );
+}
 
 class WebPushNotificationService {
   constructor() {
-    this.swRegistration = null;
-    this.vapidPublicKey = '';
     this.pushedNotifIds = new Set();
-    this.loadSavedState();
+    this.vapidPublicKey = '';
+    this.swRegistration = null;
+    this.loadLocalState();
   }
 
-  loadSavedState() {
+  loadLocalState() {
     try {
-      const cfg = localStorage.getItem(LOCAL_STORAGE_PUSH_CFG_KEY);
-      if (cfg) {
-        const parsed = JSON.parse(cfg);
-        this.vapidPublicKey = parsed.vapidPublicKey || '';
-      }
-      const pushedRaw = localStorage.getItem(LOCAL_STORAGE_PUSHED_IDS_KEY);
-      if (pushedRaw) {
-        const arr = JSON.parse(pushedRaw);
+      const savedVapid = localStorage.getItem(LOCAL_STORAGE_VAPID_KEY);
+      if (savedVapid) this.vapidPublicKey = savedVapid;
+
+      const savedIds = localStorage.getItem(LOCAL_STORAGE_PUSHED_IDS_KEY);
+      if (savedIds) {
+        const arr = JSON.parse(savedIds);
         if (Array.isArray(arr)) {
           this.pushedNotifIds = new Set(arr);
         }
       }
     } catch {
-      // ignore storage errors
-    }
-  }
-
-  saveVapidPublicKey(keyStr) {
-    this.vapidPublicKey = String(keyStr || '').trim();
-    try {
-      localStorage.setItem(
-        LOCAL_STORAGE_PUSH_CFG_KEY,
-        JSON.stringify({ vapidPublicKey: this.vapidPublicKey })
-      );
-    } catch {
-      // ignore
+      // Abaikan error penyimpanan lokal
     }
   }
 
@@ -534,73 +558,62 @@ class WebPushNotificationService {
     if (!notifId) return;
     this.pushedNotifIds.add(notifId);
     try {
-      const recent = Array.from(this.pushedNotifIds).slice(-150);
-      localStorage.setItem(LOCAL_STORAGE_PUSHED_IDS_KEY, JSON.stringify(recent));
+      const trimmed = Array.from(this.pushedNotifIds).slice(-100);
+      localStorage.setItem(
+        LOCAL_STORAGE_PUSHED_IDS_KEY,
+        JSON.stringify(trimmed)
+      );
     } catch {
-      // ignore
+      // Abaikan error penyimpanan lokal
+    }
+  }
+
+  saveVapidPublicKey(key) {
+    this.vapidPublicKey = String(key || '').trim();
+    try {
+      if (this.vapidPublicKey) {
+        localStorage.setItem(LOCAL_STORAGE_VAPID_KEY, this.vapidPublicKey);
+      } else {
+        localStorage.removeItem(LOCAL_STORAGE_VAPID_KEY);
+      }
+    } catch {
+      // Abaikan error penyimpanan lokal
     }
   }
 
   getDevicePushStatus() {
-    if (typeof window === 'undefined' || typeof navigator === 'undefined') {
-      return {
-        isSupported: false,
-        isIOS: false,
-        isAndroid: false,
-        isStandalonePWA: false,
-        needsIOSHomeScreen: false,
-        permission: 'denied',
-        platformLabel: 'Unknown'
-      };
-    }
-
-    const ua = navigator.userAgent || '';
-    const isIOS =
-      /iPad|iPhone|iPod/.test(ua) ||
-      (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+    const ua = typeof navigator !== 'undefined' ? navigator.userAgent || '' : '';
+    const isIOS = /iPhone|iPad|iPod/i.test(ua);
     const isAndroid = /Android/i.test(ua);
-    const isStandalonePWA =
-      (window.matchMedia &&
-        window.matchMedia('(display-mode: standalone)').matches) ||
-      window.navigator.standalone === true;
+    const isStandalone =
+      typeof window !== 'undefined' &&
+      (window.matchMedia?.('(display-mode: standalone)').matches ||
+        window.navigator?.standalone === true);
+    const supported =
+      typeof window !== 'undefined' && 'Notification' in window;
+    const permission = supported ? Notification.permission : 'unsupported';
+    const needsIOSHomeScreen = isIOS && !isStandalone;
 
-    const isSupported = 'Notification' in window;
-    const permission = isSupported ? Notification.permission : 'denied';
-    const needsIOSHomeScreen = isIOS && !isStandalonePWA;
-
-    let platformLabel = 'Browser Desktop (Windows / Mac)';
+    let platformLabel = 'Desktop Browser';
     if (isIOS) {
-      platformLabel = isStandalonePWA
+      platformLabel = isStandalone
         ? 'iPhone / iPad (PWA Home Screen)'
         : 'iPhone / iPad (Safari Browser)';
     } else if (isAndroid) {
-      platformLabel = isStandalonePWA
-        ? 'Android (Installed Web App)'
-        : 'Android Browser (Chrome / Edge)';
+      platformLabel = isStandalone
+        ? 'Android (Aplikasi PWA)'
+        : 'HP Android (Browser)';
     }
 
     return {
-      isSupported,
+      supported,
+      permission,
       isIOS,
       isAndroid,
-      isStandalonePWA,
+      isStandalone,
       needsIOSHomeScreen,
-      permission,
       platformLabel
     };
-  }
-
-  urlBase64ToUint8Array(base64String) {
-    const padding = '='.repeat((4 - (base64String.length % 4)) % 4);
-    const base64 = (base64String + padding)
-      .replace(/-/g, '+')
-      .replace(/_/g, '/');
-    const rawData = window.atob(base64);
-    const outputArray = new Uint8Array(rawData.length);
-    for (let i = 0; i < rawData.length; ++i) {
-      outputArray[i] = rawData.charCodeAt(i);
-    }
-    return outputArray;
   }
 
   async registerServiceWorkerIfAvailable() {
@@ -612,99 +625,100 @@ class WebPushNotificationService {
       this.swRegistration = reg;
       return reg;
     } catch {
-      // Di environment preview lokal tanpa /sw.js, tetap lanjut dengan Web Notification API
       return null;
     }
+  }
+
+  urlBase64ToUint8Array(base64String) {
+    const padding = '='.repeat((4 - (base64String.length % 4)) % 4);
+    const base64 = (base64String + padding)
+      .replace(/-/g, '+')
+      .replace(/_/g, '/');
+    const rawData = atob(base64);
+    const outputArray = new Uint8Array(rawData.length);
+    for (let i = 0; i < rawData.length; ++i) {
+      outputArray[i] = rawData.charCodeAt(i);
+    }
+    return outputArray;
   }
 
   async enablePushOnThisDevice(member) {
     const status = this.getDevicePushStatus();
     if (status.needsIOSHomeScreen) {
       throw new Error(
-        'Khusus iPhone/iPad (iOS): Ketuk tombol Share (Bagikan) di Safari lalu pilih "Add to Home Screen" (Tambah ke Layar Utama), kemudian buka YehezkielHub dari layar utama untuk mengaktifkan Push Notification.'
+        'Untuk iPhone/iPad: ketuk ikon Share → Add to Home Screen terlebih dahulu, lalu buka YehezkielHub dari Layar Utama.'
       );
     }
-    if (!status.isSupported) {
+    if (!status.supported) {
       throw new Error(
-        'Browser pada perangkat ini belum mendukung API Web Push Notification.'
+        'Browser perangkat ini belum mendukung Web Push Notification.'
       );
     }
 
-    const permissionResult = await Notification.requestPermission();
-    if (permissionResult !== 'granted') {
+    const permission = await Notification.requestPermission();
+    if (permission !== 'granted') {
       throw new Error(
-        'Izin notifikasi ditolak atau diblokir oleh pengaturan browser. Silakan izinkan notifikasi di Pengaturan Situs browser Anda.'
+        'Izin notifikasi ditolak atau belum diberikan di pengaturan browser.'
       );
     }
 
-    const swReg = await this.registerServiceWorkerIfAvailable();
-    let pushSubscriptionJson = null;
-
-    if (swReg && swReg.pushManager && this.vapidPublicKey) {
+    const reg =
+      this.swRegistration || (await this.registerServiceWorkerIfAvailable());
+    if (reg && reg.pushManager && this.vapidPublicKey) {
       try {
-        const sub = await swReg.pushManager.subscribe({
+        await reg.pushManager.subscribe({
           userVisibleOnly: true,
           applicationServerKey: this.urlBase64ToUint8Array(this.vapidPublicKey)
         });
-        pushSubscriptionJson = sub.toJSON();
       } catch (err) {
-        console.warn('VAPID PushManager subscription skipped:', err.message);
+        console.warn('Langganan PushManager belum aktif:', err);
       }
     }
 
     await this.dispatchNativeSystemNotification({
-      title: 'YehezkielHub • Push Notification Aktif!',
-      body: `Shalom ${member.fullName}, perangkat (${status.platformLabel}) siap menerima notifikasi jadwal pelayanan, validasi & pengumuman.`,
-      tag: `welcome-push-${Date.now()}`
+      title: 'YehezkielHub • Push Aktif',
+      body: `Shalom ${member?.fullName || 'Anggota'}! Notifikasi layar kunci telah aktif di ${status.platformLabel}.`,
+      tag: 'yehezkielhub-push-enabled'
     });
 
-    return {
-      permission: permissionResult,
-      platformLabel: status.platformLabel,
-      pushSubscription: pushSubscriptionJson
-    };
+    return { permission, platformLabel: status.platformLabel };
   }
 
   async dispatchNativeSystemNotification({
-    title,
-    body,
-    tag = 'yehezkielhub-notif'
-  }) {
-    if (typeof window === 'undefined' || !('Notification' in window)) return;
-    if (Notification.permission !== 'granted') return;
+    title = 'YehezkielHub',
+    body = '',
+    tag = `yehezkielhub-${Date.now()}`
+  } = {}) {
+    if (
+      typeof window === 'undefined' ||
+      !('Notification' in window) ||
+      Notification.permission !== 'granted'
+    ) {
+      return false;
+    }
 
     const options = {
       body,
+      tag,
       icon: '/logo.jpg',
       badge: '/logo.jpg',
-      tag,
-      renotify: true,
-      vibrate: [200, 100, 200],
-      data: { url: window.location.origin }
+      vibrate: [200, 100, 200]
     };
 
     try {
       const reg =
         this.swRegistration ||
-        ('serviceWorker' in navigator
+        (navigator.serviceWorker
           ? await navigator.serviceWorker.getRegistration()
           : null);
       if (reg && typeof reg.showNotification === 'function') {
         await reg.showNotification(title, options);
-        return;
+        return true;
       }
+      new Notification(title, options);
+      return true;
     } catch {
-      // Fallback ke window.Notification
-    }
-
-    try {
-      const n = new Notification(title, options);
-      n.onclick = () => {
-        window.focus();
-        n.close();
-      };
-    } catch {
-      // ignore if blocked by OS focus mode
+      return false;
     }
   }
 
@@ -714,13 +728,11 @@ class WebPushNotificationService {
         name: 'YehezkielHub — Yehezkiel Ministry 1997',
         short_name: 'YehezkielHub',
         description:
-          'Sistem Manajemen Persekutuan, Pemuridan, Pengurus & Acara Yehezkiel Ministry 1997',
+          'Portal Manajemen Anggota, Pemuridan, Pengurus, Acara & Push Notification',
         start_url: '/',
-        scope: '/',
         display: 'standalone',
-        orientation: 'portrait',
-        background_color: '#09090b',
-        theme_color: '#09090b',
+        background_color: '#000000',
+        theme_color: '#000000',
         icons: [
           {
             src: '/logo.jpg',
@@ -742,10 +754,7 @@ class WebPushNotificationService {
   }
 
   generateServiceWorkerCode() {
-    return `// ============================================================================
-// public/sw.js — Service Worker Background Web Push YehezkielHub (Android & iOS)
-// ============================================================================
-
+    return `// Service Worker PWA & Web Push Notification — YehezkielHub
 self.addEventListener('install', (event) => {
   self.skipWaiting();
 });
@@ -754,54 +763,872 @@ self.addEventListener('activate', (event) => {
   event.waitUntil(self.clients.claim());
 });
 
-// Menerima Push Notification dari Server meskipun browser sedang ditutup total
 self.addEventListener('push', (event) => {
   let payload = {
     title: 'YehezkielHub',
-    body: 'Anda memiliki pembaruan notifikasi baru dari persekutuan.',
-    url: '/'
+    body: 'Ada pembaruan baru di aplikasi YehezkielHub.'
   };
-
-  if (event.data) {
-    try {
-      payload = { ...payload, ...event.data.json() };
-    } catch {
-      payload.body = event.data.text();
+  try {
+    if (event.data) {
+      payload = Object.assign(payload, event.data.json());
     }
+  } catch (e) {
+    payload.body = event.data ? event.data.text() : payload.body;
   }
 
-  const options = {
-    body: payload.body,
-    icon: '/logo.jpg',
-    badge: '/logo.jpg',
-    vibrate: [200, 100, 200],
-    tag: payload.tag || 'yehezkielhub-bg-push',
-    renotify: true,
-    data: { url: payload.url || '/' }
-  };
-
-  event.waitUntil(self.registration.showNotification(payload.title, options));
-});
-
-// Membuka aplikasi YehezkielHub saat notifikasi layar kunci diketuk pengguna
-self.addEventListener('notificationclick', (event) => {
-  event.notification.close();
-  const targetUrl = event.notification.data?.url || '/';
   event.waitUntil(
-    self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then((clientList) => {
-      for (const client of clientList) {
-        if ('focus' in client) {
-          return client.focus();
-        }
-      }
-      if (self.clients.openWindow) {
-        return self.clients.openWindow(targetUrl);
-      }
+    self.registration.showNotification(payload.title, {
+      body: payload.body,
+      icon: '/logo.jpg',
+      badge: '/logo.jpg',
+      tag: payload.tag || 'yehezkielhub-push',
+      vibrate: [200, 100, 200],
+      data: { url: payload.url || '/' }
     })
   );
 });
-`;
+
+self.addEventListener('notificationclick', (event) => {
+  event.notification.close();
+  const targetUrl = (event.notification.data && event.notification.data.url) || '/';
+  event.waitUntil(
+    self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then((clients) => {
+      for (const client of clients) {
+        if ('focus' in client) return client.focus();
+      }
+      if (self.clients.openWindow) return self.clients.openWindow(targetUrl);
+    })
+  );
+});`;
   }
+}
+
+class AppErrorBoundary extends React.Component {
+  constructor(props) {
+    super(props);
+    this.state = { hasError: false, errorMessage: '' };
+  }
+
+  static getDerivedStateFromError(error) {
+    return {
+      hasError: true,
+      errorMessage: error?.message || 'Terjadi kesalahan tidak terduga pada aplikasi.'
+    };
+  }
+
+  componentDidCatch(error, info) {
+    console.error('YehezkielHub ErrorBoundary:', error, info);
+  }
+
+  render() {
+    if (this.state.hasError) {
+      return (
+        <div className="min-h-screen bg-zinc-950 text-zinc-100 flex items-center justify-center p-6">
+          <div className="max-w-md w-full bg-zinc-900 border border-zinc-800 rounded-3xl p-6 space-y-4 text-center shadow-2xl">
+            <h1 className="text-lg font-extrabold text-rose-400">
+              Terjadi Kendala saat Memuat YehezkielHub
+            </h1>
+            <p className="text-xs text-zinc-300 font-mono bg-zinc-950 border border-zinc-800 rounded-xl p-3 break-words">
+              {this.state.errorMessage}
+            </p>
+            <button
+              type="button"
+              onClick={() => window.location.reload()}
+              className="w-full py-3 rounded-2xl bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-extrabold"
+            >
+              Muat Ulang Aplikasi
+            </button>
+          </div>
+        </div>
+      );
+    }
+    return this.props.children;
+  }
+}
+
+// ============================================================================
+// 1C. KONSTA UI MOBILE PWA DESIGN SYSTEM (iOS LIQUID GLASS & MATERIAL 3)
+// ============================================================================
+
+const LOCAL_STORAGE_KONSTA_PREFS_KEY = 'yehezkielhub_konsta_ui_prefs_v1';
+
+const KonstaThemeContext = createContext({
+  theme: 'ios',
+  setTheme: () => {},
+  mode: 'dark',
+  setMode: () => {},
+  deviceMode: 'PHONE',
+  setDeviceMode: () => {},
+  isIos: true,
+  isDark: true
+});
+
+function useKonstaTheme() {
+  return useContext(KonstaThemeContext);
+}
+
+function detectDefaultKonstaTheme() {
+  if (typeof navigator === 'undefined') return 'ios';
+  const ua = navigator.userAgent || '';
+  if (/Android/i.test(ua)) return 'material';
+  return 'ios';
+}
+
+function loadSavedKonstaPrefs() {
+  try {
+    const raw = localStorage.getItem(LOCAL_STORAGE_KONSTA_PREFS_KEY);
+    if (raw) {
+      const parsed = JSON.parse(raw);
+      return {
+        theme: parsed.theme === 'material' ? 'material' : 'ios',
+        mode: parsed.mode === 'light' ? 'light' : 'dark',
+        deviceMode: parsed.deviceMode === 'FULL' ? 'FULL' : 'PHONE'
+      };
+    }
+  } catch {
+    // ignore storage errors
+  }
+  return {
+    theme: detectDefaultKonstaTheme(),
+    mode: 'dark',
+    deviceMode: 'PHONE'
+  };
+}
+
+function KonstaAppProvider({ children }) {
+  const [prefs, setPrefs] = useState(() => loadSavedKonstaPrefs());
+
+  const updatePref = (key, value) => {
+    setPrefs((prev) => {
+      const next = { ...prev, [key]: value };
+      try {
+        localStorage.setItem(
+          LOCAL_STORAGE_KONSTA_PREFS_KEY,
+          JSON.stringify(next)
+        );
+      } catch {
+        // ignore
+      }
+      return next;
+    });
+  };
+
+  useEffect(() => {
+    let viewportMeta = document.querySelector('meta[name="viewport"]');
+    if (!viewportMeta) {
+      viewportMeta = document.createElement('meta');
+      viewportMeta.name = 'viewport';
+      document.head.appendChild(viewportMeta);
+    }
+    viewportMeta.content =
+      'width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover';
+
+    const ensureMeta = (name, content) => {
+      let el = document.querySelector(`meta[name="${name}"]`);
+      if (!el) {
+        el = document.createElement('meta');
+        el.name = name;
+        document.head.appendChild(el);
+      }
+      el.content = content;
+    };
+    ensureMeta('apple-mobile-web-app-capable', 'yes');
+    ensureMeta('mobile-web-app-capable', 'yes');
+    ensureMeta(
+      'apple-mobile-web-app-status-bar-style',
+      prefs.mode === 'dark' ? 'black-translucent' : 'default'
+    );
+    ensureMeta(
+      'theme-color',
+      prefs.mode === 'dark'
+        ? prefs.theme === 'ios'
+          ? '#000000'
+          : '#141218'
+        : prefs.theme === 'ios'
+          ? '#f2f2f7'
+          : '#fef7ff'
+    );
+
+    const existingRoboto = document.querySelector(
+      'link[href*="family=Roboto"]'
+    );
+    if (!existingRoboto) {
+      const link = document.createElement('link');
+      link.rel = 'stylesheet';
+      link.href =
+        'https://fonts.googleapis.com/css2?family=Roboto:wght@400;500;700;900&display=swap';
+      document.head.appendChild(link);
+    }
+
+    if (prefs.mode === 'dark') {
+      document.documentElement.classList.add('dark');
+    } else {
+      document.documentElement.classList.remove('dark');
+    }
+
+    let styleEl = document.getElementById('yehezkielhub-konsta-css');
+    if (!styleEl) {
+      styleEl = document.createElement('style');
+      styleEl.id = 'yehezkielhub-konsta-css';
+      document.head.appendChild(styleEl);
+    }
+    styleEl.innerHTML = `
+      @keyframes k-sheet-up {
+        from { transform: translateY(100%); opacity: 0.7; }
+        to { transform: translateY(0); opacity: 1; }
+      }
+      @keyframes k-fade-in {
+        from { opacity: 0; }
+        to { opacity: 1; }
+      }
+      @keyframes k-banner-down {
+        from { transform: translateY(-120%) scale(0.95); opacity: 0; }
+        to { transform: translateY(0) scale(1); opacity: 1; }
+      }
+      .k-sheet-animate { animation: k-sheet-up 0.34s cubic-bezier(0.32, 0.72, 0, 1) forwards; }
+      .k-fade-animate { animation: k-fade-in 0.22s ease-out forwards; }
+      .k-banner-animate { animation: k-banner-down 0.38s cubic-bezier(0.22, 1, 0.36, 1) forwards; }
+
+      .konsta-root {
+        -webkit-tap-highlight-color: transparent;
+        -webkit-font-smoothing: antialiased;
+        user-select: none;
+      }
+      .konsta-root input,
+      .konsta-root textarea,
+      .konsta-root select,
+      .konsta-root pre,
+      .konsta-root p {
+        user-select: text;
+      }
+      .konsta-root[data-k-theme="ios"] {
+        font-family: -apple-system, BlinkMacSystemFont, "SF Pro Display", "SF Pro Text", "Helvetica Neue", system-ui, sans-serif;
+      }
+      .konsta-root[data-k-theme="material"] {
+        font-family: "Roboto", system-ui, -apple-system, sans-serif;
+      }
+
+      .k-scroll-area {
+        -webkit-overflow-scrolling: touch;
+        overscroll-behavior-y: contain;
+        scrollbar-width: none;
+      }
+      .k-scroll-area::-webkit-scrollbar { display: none; }
+
+      .k-pt-safe { padding-top: max(12px, env(safe-area-inset-top)); }
+      .k-pb-safe { padding-bottom: max(12px, env(safe-area-inset-bottom)); }
+
+      .k-ios-glass-dark {
+        background: rgba(28, 28, 30, 0.76);
+        backdrop-filter: blur(28px) saturate(180%);
+        -webkit-backdrop-filter: blur(28px) saturate(180%);
+        box-shadow: inset 0 0.5px 0 rgba(255,255,255,0.22), 0 12px 32px rgba(0,0,0,0.45);
+      }
+      .k-ios-glass-light {
+        background: rgba(255, 255, 255, 0.78);
+        backdrop-filter: blur(28px) saturate(180%);
+        -webkit-backdrop-filter: blur(28px) saturate(180%);
+        box-shadow: inset 0 0.5px 0 rgba(255,255,255,0.9), 0 10px 28px rgba(0,0,0,0.12);
+      }
+      .k-hairline-b-dark { box-shadow: inset 0 -0.5px 0 rgba(255,255,255,0.16); }
+      .k-hairline-b-light { box-shadow: inset 0 -0.5px 0 rgba(60,60,67,0.18); }
+      .k-hairline-t-dark { box-shadow: inset 0 0.5px 0 rgba(255,255,255,0.16); }
+      .k-hairline-t-light { box-shadow: inset 0 0.5px 0 rgba(60,60,67,0.18); }
+
+      .k-touchable { transition: transform 0.14s cubic-bezier(0.25, 0.8, 0.25, 1), opacity 0.14s ease, background-color 0.15s ease; }
+      .k-touchable:active { transform: scale(0.97); opacity: 0.82; }
+
+      @media (min-width: 768px) {
+        .konsta-phone-frame {
+          transform: translate3d(0, 0, 0);
+        }
+        .konsta-phone-frame .lg\\:grid-cols-12,
+        .konsta-phone-frame .xl\\:grid-cols-2,
+        .konsta-phone-frame .xl\\:grid-cols-3,
+        .konsta-phone-frame .xl\\:grid-cols-4,
+        .konsta-phone-frame .lg\\:grid-cols-3,
+        .konsta-phone-frame .md\\:grid-cols-2,
+        .konsta-phone-frame .md\\:grid-cols-3,
+        .konsta-phone-frame .sm\\:grid-cols-2,
+        .konsta-phone-frame .sm\\:grid-cols-3,
+        .konsta-phone-frame .sm\\:grid-cols-12 {
+          grid-template-columns: repeat(1, minmax(0, 1fr)) !important;
+        }
+        .konsta-phone-frame .k-keep-grid-2 {
+          grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
+        }
+        .konsta-phone-frame .k-keep-grid-3 {
+          grid-template-columns: repeat(3, minmax(0, 1fr)) !important;
+        }
+        .konsta-phone-frame .k-keep-grid-4 {
+          grid-template-columns: repeat(4, minmax(0, 1fr)) !important;
+        }
+        .konsta-phone-frame .lg\\:col-span-4,
+        .konsta-phone-frame .lg\\:col-span-5,
+        .konsta-phone-frame .lg\\:col-span-6,
+        .konsta-phone-frame .lg\\:col-span-7,
+        .konsta-phone-frame .lg\\:col-span-8,
+        .konsta-phone-frame .sm\\:col-span-5,
+        .konsta-phone-frame .sm\\:col-span-7 {
+          grid-column: span 1 / span 1 !important;
+        }
+        .konsta-phone-frame .sm\\:flex-row:not(.k-keep-row),
+        .konsta-phone-frame .lg\\:flex-row:not(.k-keep-row) {
+          flex-direction: column !important;
+          align-items: stretch !important;
+        }
+        .konsta-phone-frame .sm\\:w-64 { width: 100% !important; }
+        .konsta-phone-frame main .sticky { position: static !important; }
+        .konsta-phone-frame main h1 { font-size: 1.25rem !important; line-height: 1.65rem !important; }
+        .konsta-phone-frame main h2 { font-size: 1rem !important; line-height: 1.4rem !important; }
+        .konsta-phone-frame main .rounded-3xl { border-radius: 1.25rem !important; }
+      }
+
+      .konsta-root[data-k-theme="ios"][data-k-mode="dark"] .k-app-canvas { background-color: #000000; color: #ffffff; }
+      .konsta-root[data-k-theme="material"][data-k-mode="dark"] .k-app-canvas { background-color: #141218; color: #e6e0e9; }
+      .konsta-root[data-k-theme="ios"][data-k-mode="dark"] main .bg-zinc-900,
+      .konsta-root[data-k-theme="ios"][data-k-mode="dark"] main [class*="bg-zinc-900/"] { background-color: #1c1c1e !important; border-color: rgba(255,255,255,0.12) !important; }
+      .konsta-root[data-k-theme="ios"][data-k-mode="dark"] main .bg-zinc-950,
+      .konsta-root[data-k-theme="ios"][data-k-mode="dark"] main [class*="bg-zinc-950/"] { background-color: #2c2c2e !important; border-color: rgba(255,255,255,0.12) !important; }
+      .konsta-root[data-k-theme="material"][data-k-mode="dark"] main .bg-zinc-900,
+      .konsta-root[data-k-theme="material"][data-k-mode="dark"] main [class*="bg-zinc-900/"] { background-color: #211f26 !important; border-color: #49454f !important; }
+      .konsta-root[data-k-theme="material"][data-k-mode="dark"] main .bg-zinc-950,
+      .konsta-root[data-k-theme="material"][data-k-mode="dark"] main [class*="bg-zinc-950/"] { background-color: #2b2930 !important; border-color: #49454f !important; }
+
+      .konsta-root[data-k-theme="ios"][data-k-mode="light"] .k-app-canvas { background-color: #f2f2f7; color: #000000; }
+      .konsta-root[data-k-theme="material"][data-k-mode="light"] .k-app-canvas { background-color: #fef7ff; color: #1d1b20; }
+      .konsta-root[data-k-mode="light"] main .bg-zinc-900,
+      .konsta-root[data-k-mode="light"] main [class*="bg-zinc-900/"] { background-color: #ffffff !important; border-color: rgba(60,60,67,0.15) !important; box-shadow: 0 1px 2px rgba(0,0,0,0.04) !important; }
+      .konsta-root[data-k-mode="light"] main .bg-zinc-950,
+      .konsta-root[data-k-mode="light"] main [class*="bg-zinc-950/"] { background-color: #f2f2f7 !important; border-color: rgba(60,60,67,0.15) !important; }
+      .konsta-root[data-k-mode="light"] main .bg-zinc-800,
+      .konsta-root[data-k-mode="light"] main [class*="bg-zinc-800/"] { background-color: #e5e5ea !important; border-color: rgba(60,60,67,0.15) !important; color: #1c1c1e !important; }
+      .konsta-root[data-k-mode="light"] main .border-zinc-800,
+      .konsta-root[data-k-mode="light"] main .border-zinc-700,
+      .konsta-root[data-k-mode="light"] main [class*="border-zinc-800/"],
+      .konsta-root[data-k-mode="light"] main [class*="border-zinc-700/"] { border-color: rgba(60,60,67,0.16) !important; }
+      .konsta-root[data-k-mode="light"] main .text-zinc-100,
+      .konsta-root[data-k-mode="light"] main .text-zinc-200 { color: #18181b !important; }
+      .konsta-root[data-k-mode="light"] main .text-zinc-300 { color: #3f3f46 !important; }
+      .konsta-root[data-k-mode="light"] main .text-zinc-400 { color: #52525b !important; }
+      .konsta-root[data-k-mode="light"] main .text-zinc-500 { color: #71717a !important; }
+      .konsta-root[data-k-mode="light"] main .text-amber-300,
+      .konsta-root[data-k-mode="light"] main .text-amber-400 { color: #b45309 !important; }
+      .konsta-root[data-k-mode="light"] main .text-emerald-300,
+      .konsta-root[data-k-mode="light"] main .text-emerald-400 { color: #047857 !important; }
+      .konsta-root[data-k-mode="light"] main .text-indigo-300,
+      .konsta-root[data-k-mode="light"] main .text-indigo-400 { color: #4338ca !important; }
+      .konsta-root[data-k-mode="light"] main .text-rose-300,
+      .konsta-root[data-k-mode="light"] main .text-rose-400 { color: #be123c !important; }
+      .konsta-root[data-k-mode="light"] main .text-purple-300 { color: #7e22ce !important; }
+      .konsta-root[data-k-mode="light"] main .text-teal-300 { color: #0f766e !important; }
+      .konsta-root[data-k-mode="light"] main .text-sky-300 { color: #0369a1 !important; }
+      .konsta-root[data-k-mode="light"] main :is(h1, h2, h3, h4, p, span, strong, label).text-white:not(.k-keep-white):not(.bg-indigo-600):not(.bg-rose-600) { color: #09090b !important; }
+      .konsta-root[data-k-mode="light"] main :is(.k-dark-card, .k-dark-card *, .bg-indigo-600, .bg-indigo-600 *, .bg-rose-600, .bg-rose-600 *, .bg-rose-500, .bg-rose-500 *, .k-keep-white) { color: #ffffff !important; }
+      .konsta-root[data-k-mode="light"] main .bg-indigo-950\\/25,
+      .konsta-root[data-k-mode="light"] main .bg-indigo-950\\/30,
+      .konsta-root[data-k-mode="light"] main .bg-indigo-950\\/35,
+      .konsta-root[data-k-mode="light"] main .bg-indigo-950\\/50,
+      .konsta-root[data-k-mode="light"] main .bg-emerald-950\\/20,
+      .konsta-root[data-k-mode="light"] main .bg-emerald-950\\/30,
+      .konsta-root[data-k-mode="light"] main .bg-emerald-950\\/40 { background-color: #eef2ff !important; }
+      .konsta-root[data-k-mode="light"] main .k-poster-overlay { background: linear-gradient(to top, rgba(9,9,11,0.9), transparent, rgba(9,9,11,0.4)) !important; }
+      .konsta-root[data-k-mode="light"] main input,
+      .konsta-root[data-k-mode="light"] select,
+      .konsta-root[data-k-mode="light"] textarea { background-color: #ffffff !important; color: #09090b !important; border-color: rgba(60,60,67,0.22) !important; }
+      .konsta-root[data-k-mode="light"] main .k-dark-card .text-amber-300,
+      .konsta-root[data-k-mode="light"] main .k-dark-card .text-emerald-400 { color: #fcd34d !important; }
+      .konsta-root[data-k-mode="light"] main .k-dark-card .text-zinc-300 { color: #e4e4e7 !important; }
+      .konsta-root[data-k-mode="light"] main .k-dark-card.bg-gradient-to-r { background: linear-gradient(135deg, #1e1b4b, #312e81, #0f172a) !important; }
+      .konsta-root[data-k-mode="light"] main .k-dark-card.k-emerald-hero { background: linear-gradient(135deg, #064e3b, #115e59, #0f172a) !important; }
+    `;
+  }, [prefs]);
+
+  const value = {
+    theme: prefs.theme,
+    setTheme: (val) => updatePref('theme', val),
+    mode: prefs.mode,
+    setMode: (val) => updatePref('mode', val),
+    deviceMode: prefs.deviceMode,
+    setDeviceMode: (val) => updatePref('deviceMode', val),
+    isIos: prefs.theme === 'ios',
+    isDark: prefs.mode === 'dark'
+  };
+
+  return (
+    <KonstaThemeContext.Provider value={value}>
+      <div
+        className="konsta-root w-full min-h-[100dvh]"
+        data-k-theme={prefs.theme}
+        data-k-mode={prefs.mode}
+      >
+        {children}
+      </div>
+    </KonstaThemeContext.Provider>
+  );
+}
+
+function KonstaBlockTitle({ children, className = '' }) {
+  const { isIos, isDark } = useKonstaTheme();
+  return (
+    <div
+      className={`px-2 pt-3 pb-1.5 flex items-center justify-between ${
+        isIos
+          ? `text-[11px] font-semibold uppercase tracking-wider ${
+              isDark ? 'text-zinc-400' : 'text-zinc-500'
+            }`
+          : `text-xs font-bold tracking-tight ${
+              isDark ? 'text-indigo-300' : 'text-indigo-700'
+            }`
+      } ${className}`}
+    >
+      {children}
+    </div>
+  );
+}
+
+function KonstaSegmented({ options = [], value, onChange, className = '' }) {
+  const { isIos, isDark } = useKonstaTheme();
+  return (
+    <div
+      className={`p-1 flex items-center gap-1 ${
+        isIos
+          ? `rounded-xl ${isDark ? 'bg-zinc-800/90' : 'bg-zinc-200/80'}`
+          : `rounded-full border ${
+              isDark
+                ? 'bg-zinc-900 border-zinc-700'
+                : 'bg-zinc-100 border-zinc-300'
+            }`
+      } ${className}`}
+    >
+      {options.map((opt) => {
+        const active = value === opt.value;
+        return (
+          <button
+            key={opt.value}
+            type="button"
+            onClick={() => onChange(opt.value)}
+            className={`k-touchable flex-1 py-1.5 px-2.5 text-xs font-bold flex items-center justify-center gap-1.5 transition-all ${
+              isIos ? 'rounded-lg' : 'rounded-full'
+            } ${
+              active
+                ? isIos
+                  ? isDark
+                    ? 'bg-zinc-600/90 text-white shadow-sm'
+                    : 'bg-white text-black shadow-sm'
+                  : isDark
+                    ? 'bg-indigo-500/30 text-indigo-200'
+                    : 'bg-indigo-600 text-white shadow-sm'
+                : isDark
+                  ? 'text-zinc-400 hover:text-zinc-200'
+                  : 'text-zinc-600 hover:text-black'
+            }`}
+          >
+            {opt.label}
+          </button>
+        );
+      })}
+    </div>
+  );
+}
+
+function KonstaNavbar({ title, subtitle, left, right }) {
+  const { isIos, isDark } = useKonstaTheme();
+  return (
+    <header
+      className={`shrink-0 sticky top-0 z-30 k-pt-safe px-3.5 pb-2.5 transition-colors ${
+        isIos
+          ? isDark
+            ? 'bg-black/75 backdrop-blur-2xl k-hairline-b-dark'
+            : 'bg-[#f2f2f7]/80 backdrop-blur-2xl k-hairline-b-light'
+          : isDark
+            ? 'bg-[#141218]/95 backdrop-blur-md border-b border-white/10'
+            : 'bg-[#fef7ff]/95 backdrop-blur-md border-b border-zinc-200'
+      }`}
+    >
+      <div className="flex items-center justify-between gap-2 min-h-[42px]">
+        <div className="flex items-center gap-2.5 min-w-0 flex-1">
+          {left}
+          <div className="min-w-0">
+            <h2
+              className={`truncate leading-tight ${
+                isIos
+                  ? `text-[17px] font-bold tracking-tight ${
+                      isDark ? 'text-white' : 'text-black'
+                    }`
+                  : `text-[19px] font-medium ${
+                      isDark ? 'text-zinc-100' : 'text-zinc-900'
+                    }`
+              }`}
+            >
+              {title}
+            </h2>
+            {subtitle && (
+              <p
+                className={`text-[11px] truncate ${
+                  isDark ? 'text-zinc-400' : 'text-zinc-500'
+                }`}
+              >
+                {subtitle}
+              </p>
+            )}
+          </div>
+        </div>
+        <div className="flex items-center gap-1.5 shrink-0">{right}</div>
+      </div>
+    </header>
+  );
+}
+
+function KonstaTabbar({ items = [], activeId, onSelect }) {
+  const { isIos, isDark } = useKonstaTheme();
+
+  if (isIos) {
+    return (
+      <div
+        className="absolute bottom-0 left-0 right-0 z-30 px-3 pointer-events-none"
+        style={{ paddingBottom: 'max(10px, env(safe-area-inset-bottom))' }}
+      >
+        <nav
+          aria-label="Navigasi Utama"
+          className={`pointer-events-auto mx-auto max-w-md rounded-full p-1.5 flex items-center justify-between gap-0.5 ${
+            isDark ? 'k-ios-glass-dark' : 'k-ios-glass-light'
+          }`}
+        >
+          {items.map((item) => {
+            const Icon = item.icon;
+            const active = activeId === item.id;
+            return (
+              <button
+                key={item.id}
+                type="button"
+                onClick={() => onSelect(item.id)}
+                className={`k-touchable relative flex-1 py-1.5 px-1 rounded-full flex flex-col items-center justify-center gap-0.5 min-w-0 transition-all ${
+                  active
+                    ? isDark
+                      ? 'bg-white/15 text-[#0a84ff]'
+                      : 'bg-black/[0.06] text-[#007aff]'
+                    : isDark
+                      ? 'text-zinc-400 hover:text-zinc-200'
+                      : 'text-zinc-600 hover:text-black'
+                }`}
+              >
+                <div className="relative">
+                  <Icon
+                    className="w-[21px] h-[21px]"
+                    strokeWidth={active ? 2.4 : 1.9}
+                  />
+                  {item.badge > 0 && (
+                    <span className="absolute -top-1.5 -right-2.5 min-w-[16px] h-[16px] px-1 rounded-full bg-[#ff3b30] text-white text-[9px] font-black flex items-center justify-center shadow">
+                      {item.badge > 99 ? '99+' : item.badge}
+                    </span>
+                  )}
+                </div>
+                <span
+                  className={`text-[10px] leading-tight truncate max-w-full ${
+                    active ? 'font-bold' : 'font-medium'
+                  }`}
+                >
+                  {item.label}
+                </span>
+              </button>
+            );
+          })}
+        </nav>
+      </div>
+    );
+  }
+
+  return (
+    <nav
+      aria-label="Navigasi Utama"
+      className={`shrink-0 z-30 w-full px-1.5 pt-2 flex items-center justify-around border-t ${
+        isDark
+          ? 'bg-[#211f26] border-white/10 text-zinc-300'
+          : 'bg-[#f3edf7] border-zinc-200 text-zinc-700'
+      }`}
+      style={{ paddingBottom: 'max(10px, env(safe-area-inset-bottom))' }}
+    >
+      {items.map((item) => {
+        const Icon = item.icon;
+        const active = activeId === item.id;
+        return (
+          <button
+            key={item.id}
+            type="button"
+            onClick={() => onSelect(item.id)}
+            className="k-touchable flex-1 flex flex-col items-center justify-center gap-1 min-w-0 py-0.5"
+          >
+            <div
+              className={`relative px-4 py-1 rounded-full transition-colors ${
+                active
+                  ? isDark
+                    ? 'bg-[#4f378b] text-[#eaddff]'
+                    : 'bg-[#eaddff] text-[#21005d]'
+                  : 'text-current opacity-80'
+              }`}
+            >
+              <Icon
+                className="w-[20px] h-[20px]"
+                strokeWidth={active ? 2.4 : 1.9}
+              />
+              {item.badge > 0 && (
+                <span className="absolute -top-1 -right-0 min-w-[16px] h-[16px] px-1 rounded-full bg-[#b3261e] text-white text-[9px] font-black flex items-center justify-center">
+                  {item.badge > 99 ? '99+' : item.badge}
+                </span>
+              )}
+            </div>
+            <span
+              className={`text-[11px] leading-tight truncate max-w-full ${
+                active
+                  ? isDark
+                    ? 'font-bold text-white'
+                    : 'font-bold text-[#1d1b20]'
+                  : 'font-medium opacity-80'
+              }`}
+            >
+              {item.label}
+            </span>
+          </button>
+        );
+      })}
+    </nav>
+  );
+}
+
+function KonstaSheet({ opened, onClose, title, subtitle, children }) {
+  const { isIos, isDark } = useKonstaTheme();
+  if (!opened) return null;
+
+  return (
+    <div className="fixed inset-0 z-50 flex flex-col justify-end">
+      <div
+        onClick={onClose}
+        className="absolute inset-0 bg-black/55 backdrop-blur-[2px] k-fade-animate"
+      />
+      <div
+        role="dialog"
+        aria-modal="true"
+        className={`relative w-full max-h-[88dvh] flex flex-col overflow-hidden shadow-2xl k-sheet-animate ${
+          isIos
+            ? `rounded-t-[28px] ${
+                isDark
+                  ? 'bg-[#1c1c1e] text-white border-t border-white/15'
+                  : 'bg-[#f2f2f7] text-black border-t border-black/10'
+              }`
+            : `rounded-t-[28px] ${
+                isDark
+                  ? 'bg-[#1d1b20] text-[#e6e0e9]'
+                  : 'bg-[#f7f2fa] text-[#1d1b20]'
+              }`
+        }`}
+        style={{ paddingBottom: 'max(14px, env(safe-area-inset-bottom))' }}
+      >
+        <div className="pt-2.5 pb-1 flex justify-center shrink-0">
+          <div
+            className={`w-10 h-1 rounded-full ${
+              isDark ? 'bg-white/25' : 'bg-black/20'
+            }`}
+          />
+        </div>
+
+        {(title || subtitle) && (
+          <div
+            className={`px-5 pb-3 pt-1 flex items-center justify-between gap-3 shrink-0 ${
+              isDark ? 'k-hairline-b-dark' : 'k-hairline-b-light'
+            }`}
+          >
+            <div className="min-w-0">
+              {title && (
+                <h3 className="text-base font-extrabold truncate">{title}</h3>
+              )}
+              {subtitle && (
+                <p
+                  className={`text-xs truncate ${
+                    isDark ? 'text-zinc-400' : 'text-zinc-500'
+                  }`}
+                >
+                  {subtitle}
+                </p>
+              )}
+            </div>
+            <button
+              type="button"
+              onClick={onClose}
+              className={`k-touchable w-8 h-8 rounded-full flex items-center justify-center shrink-0 ${
+                isDark
+                  ? 'bg-zinc-800 text-zinc-300'
+                  : 'bg-zinc-200 text-zinc-700'
+              }`}
+            >
+              <X className="w-4 h-4" />
+            </button>
+          </div>
+        )}
+
+        <div className="overflow-y-auto k-scroll-area flex-1 px-4 py-3 space-y-3">
+          {children}
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function KonstaList({ children, className = '' }) {
+  const { isIos, isDark } = useKonstaTheme();
+  return (
+    <div
+      className={`overflow-hidden ${
+        isIos
+          ? `rounded-2xl ${
+              isDark
+                ? 'bg-[#2c2c2e] divide-y divide-white/10'
+                : 'bg-white divide-y divide-zinc-200/80'
+            }`
+          : `rounded-2xl border ${
+              isDark
+                ? 'bg-[#2b2930] border-white/10 divide-y divide-white/10'
+                : 'bg-white border-zinc-200 divide-y divide-zinc-100'
+            }`
+      } ${className}`}
+    >
+      {children}
+    </div>
+  );
+}
+
+function KonstaListItem({
+  icon: Icon,
+  iconBg = 'bg-indigo-600',
+  title,
+  subtitle,
+  badge,
+  active = false,
+  danger = false,
+  onClick,
+  after
+}) {
+  const { isIos, isDark } = useKonstaTheme();
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      className={`k-touchable w-full px-3.5 py-3 flex items-center justify-between gap-3 text-left transition-colors ${
+        active
+          ? isDark
+            ? 'bg-indigo-500/20'
+            : 'bg-indigo-50'
+          : isDark
+            ? 'hover:bg-white/[0.04]'
+            : 'hover:bg-black/[0.03]'
+      }`}
+    >
+      <div className="flex items-center gap-3 min-w-0">
+        {Icon && (
+          <div
+            className={`w-8 h-8 ${
+              isIos ? 'rounded-lg' : 'rounded-full'
+            } flex items-center justify-center text-white shrink-0 ${
+              danger ? 'bg-rose-600' : iconBg
+            }`}
+          >
+            <Icon className="w-4 h-4" />
+          </div>
+        )}
+        <div className="min-w-0">
+          <p
+            className={`text-sm font-semibold truncate ${
+              danger
+                ? 'text-rose-500'
+                : active
+                  ? isDark
+                    ? 'text-indigo-300 font-bold'
+                    : 'text-indigo-700 font-bold'
+                  : isDark
+                    ? 'text-white'
+                    : 'text-zinc-900'
+            }`}
+          >
+            {title}
+          </p>
+          {subtitle && (
+            <p
+              className={`text-[11px] truncate ${
+                isDark ? 'text-zinc-400' : 'text-zinc-500'
+              }`}
+            >
+              {subtitle}
+            </p>
+          )}
+        </div>
+      </div>
+      <div className="flex items-center gap-2 shrink-0">
+        {badge > 0 && (
+          <span className="px-2 py-0.5 rounded-full bg-rose-500 text-white text-[10px] font-black">
+            {badge}
+          </span>
+        )}
+        {after || (
+          <ChevronRight
+            className={`w-4 h-4 ${isDark ? 'text-zinc-500' : 'text-zinc-400'}`}
+          />
+        )}
+      </div>
+    </button>
+  );
+}
+
+function KonstaNotificationBanner({ message, onClose }) {
+  const { isIos, isDark } = useKonstaTheme();
+  if (!message) return null;
+
+  if (isIos) {
+    return (
+      <div
+        className="fixed top-0 left-0 right-0 z-[60] px-3 pointer-events-none"
+        style={{ paddingTop: 'max(10px, env(safe-area-inset-top))' }}
+      >
+        <div
+          onClick={onClose}
+          className={`pointer-events-auto mx-auto max-w-md rounded-2xl p-3 flex items-center gap-3 cursor-pointer k-banner-animate ${
+            isDark
+              ? 'k-ios-glass-dark text-white border border-white/15'
+              : 'k-ios-glass-light text-black border border-black/10'
+          }`}
+        >
+          <div className="w-8 h-8 rounded-lg bg-emerald-500 flex items-center justify-center text-white shrink-0">
+            <CheckCircle className="w-4 h-4" />
+          </div>
+          <div className="flex-1 min-w-0">
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-[10px] font-bold uppercase tracking-wider opacity-60">
+                YehezkielHub
+              </span>
+              <span className="text-[10px] opacity-50">sekarang</span>
+            </div>
+            <p className="text-xs font-semibold leading-snug line-clamp-2">
+              {message}
+            </p>
+          </div>
+        </div>
+      </div>
+    );
+  }
+
+  return (
+    <div className="fixed bottom-20 left-3 right-3 z-[60] flex justify-center pointer-events-none">
+      <div
+        onClick={onClose}
+        className={`pointer-events-auto max-w-md w-full rounded-xl px-4 py-3 shadow-xl flex items-center gap-2.5 text-xs font-medium cursor-pointer k-fade-animate ${
+          isDark ? 'bg-[#e6e0e9] text-[#322f35]' : 'bg-[#322f35] text-[#f5eff7]'
+        }`}
+      >
+        <CheckCircle className="w-4 h-4 text-emerald-500 shrink-0" />
+        <span className="flex-1 leading-snug">{message}</span>
+        <X className="w-4 h-4 opacity-60 shrink-0" />
+      </div>
+    </div>
+  );
 }
 
 // ============================================================================
@@ -1452,27 +2279,27 @@ class FellowshipEvent {
       posterUrl && posterUrl.trim()
         ? posterUrl.trim()
         : generatePosterSvgDataUrl({
-          title: this.title,
-          eventDate: formatDateID(this.eventDate),
-          eventTime: this.eventTime,
-          location: this.location,
-          divisionName: this.divisionName,
-          themeId: this.posterTheme
-        });
+            title: this.title,
+            eventDate: formatDateID(this.eventDate),
+            eventTime: this.eventTime,
+            location: this.location,
+            divisionName: this.divisionName,
+            themeId: this.posterTheme
+          });
     this.comments = Array.isArray(comments)
       ? comments.map((c) =>
-        c instanceof EventComment ? c : new EventComment(c)
-      )
+          c instanceof EventComment ? c : new EventComment(c)
+        )
       : [];
     this.serviceRoster = Array.isArray(serviceRoster)
       ? serviceRoster.map((s) =>
-        s instanceof ServiceAssignment ? s : new ServiceAssignment(s)
-      )
+          s instanceof ServiceAssignment ? s : new ServiceAssignment(s)
+        )
       : [];
     this.attendances = Array.isArray(attendances)
       ? attendances.map((a) =>
-        a instanceof EventAttendance ? a : new EventAttendance(a)
-      )
+          a instanceof EventAttendance ? a : new EventAttendance(a)
+        )
       : [];
     this.createdAt = createdAt;
     this.updatedAt = updatedAt;
@@ -1511,13 +2338,13 @@ class FellowshipEvent {
         posterUrl && posterUrl.trim()
           ? posterUrl.trim()
           : generatePosterSvgDataUrl({
-            title: this.title,
-            eventDate: formatDateID(this.eventDate),
-            eventTime: this.eventTime,
-            location: this.location,
-            divisionName: this.divisionName,
-            themeId: this.posterTheme
-          });
+              title: this.title,
+              eventDate: formatDateID(this.eventDate),
+              eventTime: this.eventTime,
+              location: this.location,
+              divisionName: this.divisionName,
+              themeId: this.posterTheme
+            });
     }
     this.updatedAt = new Date().toISOString();
     return this;
@@ -1846,7 +2673,8 @@ class AuthService {
 
   login(identifier, password) {
     const cleanId = String(identifier || '').trim().toLowerCase();
-    if (!cleanId || !password) {
+    const rawPassword = String(password || '');
+    if (!cleanId || !rawPassword) {
       this.manager.recordApiLog(
         'POST',
         '/api/v1/auth/login',
@@ -1856,23 +2684,51 @@ class AuthService {
       );
       throw new Error('Username/Email dan Password wajib diisi.');
     }
+
+    if (this.manager.storageMode === 'CLOUD_CONNECTING') {
+      throw new Error(
+        'Sedang mengunduh data akun dari Firebase Cloud. Tunggu 1-2 detik lalu coba masuk lagi.'
+      );
+    }
+
     const found = this.manager.members.find(
       (m) =>
-        m.username.toLowerCase() === cleanId ||
-        m.email.toLowerCase() === cleanId
+        String(m.username || '').trim().toLowerCase() === cleanId ||
+        String(m.email || '').trim().toLowerCase() === cleanId
     );
-    if (!found || found.password !== password) {
+    const storageInfo = this.manager.getStorageStatusInfo();
+    if (!found) {
       this.manager.recordApiLog(
         'POST',
         '/api/v1/auth/login',
         401,
         cleanId,
-        'Invalid credentials'
+        'Account not found'
       );
       throw new Error(
-        'Kredensial tidak valid. Periksa Username/Email dan Password.'
+        `Akun "${cleanId}" belum ditemukan di ${storageInfo.shortLabel} (${this.manager.members.length} akun). ${
+          this.manager.storageMode === 'LOCAL_ONLY'
+            ? 'Aplikasi masih menggunakan Local Storage browser ini.'
+            : 'Periksa koneksi Firebase atau ejaan username/email.'
+        }`
       );
     }
+    const passMatches =
+      found.password === rawPassword ||
+      (rawPassword.trim() !== '' && found.password === rawPassword.trim());
+    if (!passMatches) {
+      this.manager.recordApiLog(
+        'POST',
+        '/api/v1/auth/login',
+        401,
+        cleanId,
+        'Invalid password'
+      );
+      throw new Error(
+        'Password tidak sesuai. Periksa huruf besar/kecil atau spasi tambahan.'
+      );
+    }
+
     this.currentUserId = found.id;
     this.activeSession = this.jwtService.issueTokenPair(found);
     this.saveSessionToStorage(found.id);
@@ -2009,9 +2865,45 @@ class FellowshipManager {
     this.apiAuditLogs = [];
     this.cloudPersistenceHandler = null;
     this.isCloudConnected = false;
+    this.storageMode = db ? 'CLOUD_CONNECTING' : 'LOCAL_ONLY';
+    this.cloudError = firebaseInitError || '';
+    this.hasReceivedInitialCloudSnapshot = false;
     this.lastCloudSyncISO = null;
     this.authService = new AuthService(this);
     this.pushService = new WebPushNotificationService();
+  }
+
+  getStorageStatusInfo() {
+    if (this.storageMode === 'CLOUD_CONNECTED') {
+      return {
+        mode: 'CLOUD_CONNECTED',
+        label: `Cloud Firebase (${firebaseProjectId || 'Aktif'})`,
+        shortLabel: 'Cloud Firebase Aktif',
+        tone: 'emerald'
+      };
+    }
+    if (this.storageMode === 'CLOUD_CONNECTING') {
+      return {
+        mode: 'CLOUD_CONNECTING',
+        label: 'Menghubungkan ke Firebase Cloud...',
+        shortLabel: 'Menghubungkan Cloud...',
+        tone: 'amber'
+      };
+    }
+    if (this.storageMode === 'CLOUD_ERROR') {
+      return {
+        mode: 'CLOUD_ERROR',
+        label: `Error Cloud Firebase: ${this.cloudError || 'Periksa Rules / Auth'}`,
+        shortLabel: 'Error Cloud Firebase',
+        tone: 'rose'
+      };
+    }
+    return {
+      mode: 'LOCAL_ONLY',
+      label: 'Local Storage (Hanya di Browser Ini)',
+      shortLabel: 'Mode Local Storage',
+      tone: 'amber'
+    };
   }
 
   setCloudPersistenceHandler(handlerFn) {
@@ -2117,6 +3009,10 @@ class FellowshipManager {
       );
     }
 
+    if (!this.authService.getCurrentUser()) {
+      this.authService.restoreSessionFromStorage();
+    }
+
     const currentUser = this.authService.getCurrentUser();
     if (currentUser && this.authService.activeSession) {
       try {
@@ -2131,15 +3027,10 @@ class FellowshipManager {
       this.dispatchOsPushForUnreadNotifications(currentUser.id);
     }
 
-    this.isCloudConnected = true;
     this.lastCloudSyncISO = data.updatedAt || new Date().toISOString();
     this.listeners.forEach((fn) => fn());
   }
 
-  /**
-   * Mengirimkan OS / Browser Push Notification secara otomatis untuk setiap notifikasi baru
-   * milik pengguna yang sedang login.
-   */
   dispatchOsPushForUnreadNotifications(userId) {
     if (!userId || !this.pushService) return;
     const unread = this.getUnreadNotificationsForUser(userId);
@@ -2195,7 +3086,11 @@ class FellowshipManager {
     } catch (e) {
       console.error('Gagal menyimpan mirror database ke localStorage:', e);
     }
-    if (this.cloudPersistenceHandler) {
+    if (
+      this.cloudPersistenceHandler &&
+      this.storageMode !== 'CLOUD_CONNECTING' &&
+      (!db || this.hasReceivedInitialCloudSnapshot)
+    ) {
       this.cloudPersistenceHandler(serialized);
     }
   }
@@ -2595,8 +3490,9 @@ class FellowshipManager {
       message: isApproved
         ? `Pengajuan perubahan pembimbing Anda ke ${newMentorLabel} telah disetujui oleh ${validator.fullName}.`
         : `Pengajuan perubahan pembimbing Anda belum disetujui oleh ${validator.fullName}.`,
-      emailBody: `Shalom ${member.fullName},\n\nPengajuan perubahan pembimbing Anda telah diproses oleh ${validator.fullName} dengan status: ${isApproved ? 'DISETUJUI' : 'DITOLAK'
-        }.\n• Pembimbing Baru: ${newMentorLabel}\n• Catatan: ${reviewNotes || '-'}\n\nSalam kasih,\nSekretariat YehezkielHub`
+      emailBody: `Shalom ${member.fullName},\n\nPengajuan perubahan pembimbing Anda telah diproses oleh ${validator.fullName} dengan status: ${
+        isApproved ? 'DISETUJUI' : 'DITOLAK'
+      }.\n• Pembimbing Baru: ${newMentorLabel}\n• Catatan: ${reviewNotes || '-'}\n\nSalam kasih,\nSekretariat YehezkielHub`
     });
 
     this.notifications = [notif, ...this.notifications];
@@ -3044,8 +3940,9 @@ class FellowshipManager {
       message: grantAccess
         ? `Leader ${actor.fullName} telah memberikan hak akses penuh Modul Event/Acara kepada Anda.`
         : `Leader ${actor.fullName} telah mencabut hak akses Modul Event/Acara dari akun Anda.`,
-      emailBody: `Shalom ${target.fullName},\n\nStatus akses Modul Manajemen Event/Acara untuk jabatan Anda (${target.getRoleBadgeInfo().label}) telah diperbarui oleh Leader ${actor.fullName} menjadi: ${grantAccess ? 'AKTIF (DIBERIKAN)' : 'NONAKTIF (DICABUT)'
-        }.`
+      emailBody: `Shalom ${target.fullName},\n\nStatus akses Modul Manajemen Event/Acara untuk jabatan Anda (${target.getRoleBadgeInfo().label}) telah diperbarui oleh Leader ${actor.fullName} menjadi: ${
+        grantAccess ? 'AKTIF (DIBERIKAN)' : 'NONAKTIF (DICABUT)'
+      }.`
     });
     this.notifications = [notif, ...this.notifications];
     this.recordApiLog(
@@ -3684,25 +4581,33 @@ function createInitialSystem() {
     sequenceCounter: 1
   });
 
-  try {
-    const fallbackKeys = [
-      LOCAL_STORAGE_DB_KEY,
-      'yehezkielhub_clean_prod_v1',
-      'yehezkielhub_local_db_v1'
-    ];
-    for (const key of fallbackKeys) {
-      const raw = localStorage.getItem(key);
-      if (raw) {
-        const parsed = JSON.parse(raw);
-        if (parsed && Array.isArray(parsed.members) && parsed.members.length > 0) {
-          sys.hydrateFromCloud(parsed);
-          break;
+  // Hanya baca state lokal saat Firebase Cloud BELUM terkonfigurasi.
+  // Jika Firebase aktif (db !== null), sumber kebenaran tunggal adalah Firestore onSnapshot.
+  if (!db) {
+    try {
+      const fallbackKeys = [
+        LOCAL_STORAGE_DB_KEY,
+        'yehezkielhub_clean_prod_v1',
+        'yehezkielhub_local_db_v1'
+      ];
+      for (const key of fallbackKeys) {
+        const raw = localStorage.getItem(key);
+        if (raw) {
+          const parsed = JSON.parse(raw);
+          if (
+            parsed &&
+            Array.isArray(parsed.members) &&
+            parsed.members.length > 0
+          ) {
+            sys.hydrateFromCloud(parsed);
+            break;
+          }
         }
       }
+      sys.authService.restoreSessionFromStorage();
+    } catch (err) {
+      console.error('Gagal memulihkan state awal dari localStorage:', err);
     }
-    sys.authService.restoreSessionFromStorage();
-  } catch (err) {
-    console.error('Gagal memulihkan state awal dari localStorage:', err);
   }
 
   return sys;
@@ -3744,10 +4649,11 @@ function AcademicStatusBadge({ member }) {
   const isAlumni = member.academicStatus === ACADEMIC_STATUS.ALUMNI;
   return (
     <span
-      className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[11px] font-semibold border ${isAlumni
+      className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[11px] font-semibold border ${
+        isAlumni
           ? 'bg-amber-500/15 text-amber-300 border-amber-500/30'
           : 'bg-sky-500/15 text-sky-300 border-sky-500/30'
-        }`}
+      }`}
     >
       <GraduationCap className="w-3 h-3" />
       <span>{member.academicStatus || ACADEMIC_STATUS.MAHASISWA_AKTIF}</span>
@@ -3779,10 +4685,11 @@ function EventStatusBadge({ event }) {
   const isUpcoming = status === EVENT_STATUS.AKAN_DATANG;
   return (
     <span
-      className={`inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-extrabold border shadow-sm ${isUpcoming
+      className={`inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-extrabold border shadow-sm ${
+        isUpcoming
           ? 'bg-emerald-500 text-zinc-950 border-emerald-400'
           : 'bg-zinc-800/90 text-zinc-300 border-zinc-600'
-        }`}
+      }`}
     >
       {isUpcoming ? (
         <Sparkles className="w-3.5 h-3.5" />
@@ -3798,57 +4705,39 @@ function ValidationResultModal({ data, onClose }) {
   if (!data || !data.notification) return null;
   const { notification } = data;
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 backdrop-blur-sm p-4">
-      <div className="bg-zinc-900 rounded-3xl max-w-lg w-full overflow-hidden shadow-2xl border border-zinc-700 text-zinc-100">
-        <div className="p-6 bg-zinc-950 border-b border-zinc-800 flex items-center justify-between">
-          <div className="flex items-center gap-3">
-            <div className="w-10 h-10 rounded-2xl bg-amber-500/15 border border-amber-500/30 flex items-center justify-center">
-              <Mail className="w-5 h-5 text-amber-400" />
-            </div>
-            <div>
-              <h3 className="text-base font-extrabold text-white">
-                Notifikasi Akun & Bukti Kirim Email
-              </h3>
-              <p className="text-xs text-zinc-400">
-                Terkirim otomatis ke {notification.recipientEmail}
-              </p>
-            </div>
+    <KonstaSheet
+      opened={Boolean(data)}
+      onClose={onClose}
+      title="Notifikasi & Bukti Email"
+      subtitle={`Terkirim ke ${notification.recipientEmail}`}
+    >
+      <div className="space-y-3 text-xs pb-2">
+        {notification.registrationNumber && (
+          <div className="p-3.5 rounded-2xl bg-emerald-500/15 border border-emerald-500/30 flex items-center justify-between gap-2">
+            <span className="font-bold text-emerald-400">
+              Nomor Registrasi Anggota:
+            </span>
+            <span className="font-mono text-sm font-extrabold text-emerald-400">
+              {notification.registrationNumber}
+            </span>
           </div>
-          <button
-            onClick={onClose}
-            className="text-zinc-400 hover:text-white p-1.5 rounded-lg hover:bg-zinc-800"
-          >
-            <X className="w-5 h-5" />
-          </button>
-        </div>
-        <div className="p-6 space-y-4 text-xs">
-          {notification.registrationNumber && (
-            <div className="p-3.5 rounded-2xl bg-emerald-500/15 border border-emerald-500/30 flex items-center justify-between">
-              <span className="font-bold text-emerald-300">
-                Nomor Registrasi Anggota:
-              </span>
-              <span className="font-mono text-sm font-extrabold text-emerald-400">
-                {notification.registrationNumber}
-              </span>
-            </div>
-          )}
-          <div className="p-4 rounded-2xl bg-zinc-950 border border-zinc-800 text-zinc-200 font-mono space-y-2">
-            <div className="text-amber-300 font-bold border-b border-zinc-800 pb-2">
-              Subjek: {notification.subject}
-            </div>
-            <pre className="whitespace-pre-wrap text-[11px] leading-relaxed text-zinc-300">
-              {notification.emailBody}
-            </pre>
+        )}
+        <div className="p-4 rounded-2xl bg-zinc-950 border border-zinc-800 font-mono space-y-2">
+          <div className="text-amber-400 font-bold border-b border-zinc-800 pb-2">
+            Subjek: {notification.subject}
           </div>
-          <button
-            onClick={onClose}
-            className="w-full py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white font-bold transition-colors"
-          >
-            Tutup
-          </button>
+          <pre className="whitespace-pre-wrap text-[11px] leading-relaxed text-zinc-300">
+            {notification.emailBody}
+          </pre>
         </div>
+        <button
+          onClick={onClose}
+          className="k-touchable w-full py-3 rounded-2xl bg-indigo-600 hover:bg-indigo-500 text-white font-extrabold text-sm shadow-lg"
+        >
+          Selesai & Tutup
+        </button>
       </div>
-    </div>
+    </KonstaSheet>
   );
 }
 
@@ -3857,6 +4746,7 @@ function ValidationResultModal({ data, onClose }) {
 // ============================================================================
 
 function AuthPortalView({ manager, onLoginSuccess, onRegisterSuccess }) {
+  const { theme, setTheme, mode, setMode, isIos, isDark } = useKonstaTheme();
   const [tab, setTab] = useState('LOGIN');
   const [identifier, setIdentifier] = useState('');
   const [password, setPassword] = useState('');
@@ -3864,6 +4754,7 @@ function AuthPortalView({ manager, onLoginSuccess, onRegisterSuccess }) {
   const [errorMsg, setErrorMsg] = useState('');
 
   const approvedMembers = manager.getApprovedMembers();
+  const storageInfo = manager.getStorageStatusInfo();
 
   const [regForm, setRegForm] = useState({
     fullName: '',
@@ -3902,73 +4793,130 @@ function AuthPortalView({ manager, onLoginSuccess, onRegisterSuccess }) {
     }
   };
 
-  const inputClass =
-    'w-full px-3.5 py-2.5 rounded-xl bg-zinc-950 border border-zinc-700/80 text-zinc-100 placeholder-zinc-500 text-xs focus:outline-none focus:border-indigo-500 focus:ring-1 focus:ring-indigo-500 transition-colors';
+  const inputRowClass = `w-full px-3.5 py-3 text-sm bg-transparent focus:outline-none ${
+    isDark
+      ? 'text-white placeholder-zinc-500'
+      : 'text-black placeholder-zinc-400'
+  }`;
+
+  const storagePillClass =
+    storageInfo.tone === 'emerald'
+      ? 'bg-emerald-500/15 text-emerald-500 border-emerald-500/30'
+      : storageInfo.tone === 'rose'
+        ? 'bg-rose-500/15 text-rose-500 border-rose-500/30'
+        : 'bg-amber-500/15 text-amber-500 border-amber-500/30';
 
   return (
-    <div className="min-h-screen w-full bg-zinc-950 text-zinc-100 flex flex-col items-center justify-center p-4 sm:p-6 relative overflow-hidden">
-      <div className="pointer-events-none fixed -top-40 -left-40 w-96 h-96 rounded-full bg-indigo-600/10 blur-3xl" />
-      <div className="pointer-events-none fixed -bottom-40 -right-40 w-96 h-96 rounded-full bg-emerald-600/10 blur-3xl" />
-
+    <div
+      className={`min-h-[100dvh] w-full flex items-center justify-center p-0 md:p-6 transition-colors ${
+        isDark ? 'bg-[#09090b]' : 'bg-zinc-200/70'
+      }`}
+    >
       <div
-        className={`w-full ${tab === 'REGISTER' ? 'max-w-2xl' : 'max-w-lg'
-          } mx-auto flex flex-col items-center justify-center gap-4 relative z-10 transition-all duration-300`}
+        className={`w-full md:max-w-[430px] min-h-[100dvh] md:min-h-[820px] md:max-h-[92vh] md:rounded-[40px] md:shadow-2xl md:border ${
+          isDark
+            ? 'k-app-canvas md:border-white/15 bg-black text-white'
+            : 'k-app-canvas md:border-black/10 bg-[#f2f2f7] text-black'
+        } flex flex-col overflow-hidden`}
       >
-        <div className="w-full bg-zinc-900/95 backdrop-blur-xl rounded-3xl shadow-2xl border border-zinc-800 overflow-hidden">
-          <div className="p-6 bg-zinc-950/90 border-b border-zinc-800 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-            <div className="flex items-center gap-3.5">
-              <BrandLogo sizeClass="w-14 h-14" />
-              <div>
-                <h1 className="text-lg font-extrabold text-white tracking-tight">
-                  YehezkielHub
-                </h1>
-                <p className="text-xs text-zinc-400">
-                  Manajemen Anggota, Pemuridan, Pengurus & Acara
-                </p>
-              </div>
-            </div>
-            <div className="inline-flex bg-zinc-900 p-1 rounded-xl border border-zinc-800 self-start sm:self-auto shrink-0">
-              <button
-                type="button"
-                onClick={() => {
-                  setTab('LOGIN');
-                  setErrorMsg('');
-                }}
-                className={`px-3.5 py-1.5 rounded-lg text-xs font-bold transition-all ${tab === 'LOGIN'
-                    ? 'bg-indigo-600 text-white shadow'
-                    : 'text-zinc-400 hover:text-zinc-200'
-                  }`}
+        <div className="k-pt-safe px-4 pb-2 flex items-center justify-between gap-2">
+          <div className="inline-flex items-center gap-1 p-1 rounded-full bg-zinc-500/15">
+            <button
+              type="button"
+              onClick={() => setTheme('ios')}
+              className={`k-touchable px-2.5 py-1 rounded-full text-[10px] font-extrabold ${
+                isIos
+                  ? isDark
+                    ? 'bg-zinc-700 text-white'
+                    : 'bg-white text-black shadow-sm'
+                  : 'opacity-60'
+              }`}
+            >
+              iOS
+            </button>
+            <button
+              type="button"
+              onClick={() => setTheme('material')}
+              className={`k-touchable px-2.5 py-1 rounded-full text-[10px] font-extrabold ${
+                !isIos
+                  ? isDark
+                    ? 'bg-indigo-600 text-white'
+                    : 'bg-indigo-600 text-white shadow-sm'
+                  : 'opacity-60'
+              }`}
+            >
+              Android
+            </button>
+          </div>
+          <button
+            type="button"
+            onClick={() => setMode(isDark ? 'light' : 'dark')}
+            className={`k-touchable w-8 h-8 rounded-full flex items-center justify-center ${
+              isDark
+                ? 'bg-zinc-800 text-amber-300'
+                : 'bg-white text-indigo-600 shadow-sm'
+            }`}
+            title="Ganti Dark / Light Mode"
+          >
+            {isDark ? (
+              <Sun className="w-4 h-4" />
+            ) : (
+              <Moon className="w-4 h-4" />
+            )}
+          </button>
+        </div>
+
+        <div className="flex-1 overflow-y-auto k-scroll-area px-5 pt-4 pb-10 flex flex-col justify-center gap-5">
+          <div className="flex flex-col items-center text-center space-y-2.5">
+            <BrandLogo sizeClass="w-20 h-20" />
+            <div>
+              <h1 className="text-2xl font-black tracking-tight">
+                YehezkielHub
+              </h1>
+              <p
+                className={`text-xs mt-0.5 ${
+                  isDark ? 'text-zinc-400' : 'text-zinc-500'
+                }`}
               >
-                Login
-              </button>
-              <button
-                type="button"
-                onClick={() => {
-                  setTab('REGISTER');
-                  setErrorMsg('');
-                }}
-                className={`px-3.5 py-1.5 rounded-lg text-xs font-bold transition-all ${tab === 'REGISTER'
-                    ? 'bg-emerald-500 text-zinc-950 shadow'
-                    : 'text-zinc-400 hover:text-zinc-200'
-                  }`}
-              >
-                Registrasi
-              </button>
+                Yehezkiel Ministry 1997 • Portal Anggota & Pemuridan
+              </p>
             </div>
+            <span
+              className={`inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-[10px] font-extrabold border ${storagePillClass}`}
+            >
+              <span>●</span>
+              <span>{storageInfo.label}</span>
+            </span>
           </div>
 
-          <div className="p-6 sm:p-8 space-y-5">
-            {errorMsg && (
-              <div className="p-3.5 rounded-2xl bg-rose-500/15 border border-rose-500/30 text-rose-300 text-xs font-semibold flex items-center gap-2">
-                <AlertCircle className="w-4 h-4 shrink-0 text-rose-400" />
-                <span>{errorMsg}</span>
-              </div>
-            )}
+          <KonstaSegmented
+            value={tab}
+            onChange={(val) => {
+              setTab(val);
+              setErrorMsg('');
+            }}
+            options={[
+              { value: 'LOGIN', label: 'Masuk Akun' },
+              { value: 'REGISTER', label: 'Daftar Baru' }
+            ]}
+          />
 
-            {tab === 'LOGIN' ? (
-              <form onSubmit={handleLogin} className="space-y-4">
-                <div>
-                  <label className="block text-xs font-bold text-zinc-300 mb-1.5">
+          {errorMsg && (
+            <div className="p-3.5 rounded-2xl bg-rose-500/15 border border-rose-500/30 text-rose-500 text-xs font-semibold flex items-center gap-2">
+              <AlertCircle className="w-4 h-4 shrink-0" />
+              <span>{errorMsg}</span>
+            </div>
+          )}
+
+          {tab === 'LOGIN' ? (
+            <form onSubmit={handleLogin} className="space-y-4">
+              <KonstaList>
+                <div className="px-3.5 pt-2.5 pb-1">
+                  <label
+                    className={`block text-[10px] font-bold uppercase tracking-wider ${
+                      isDark ? 'text-zinc-400' : 'text-zinc-500'
+                    }`}
+                  >
                     Username atau Email
                   </label>
                   <input
@@ -3976,27 +4924,31 @@ function AuthPortalView({ manager, onLoginSuccess, onRegisterSuccess }) {
                     required
                     value={identifier}
                     onChange={(e) => setIdentifier(e.target.value)}
-                    placeholder="Masukkan username atau email (Leader: yehezkiel.p)"
-                    className="w-full px-4 py-3 rounded-xl bg-zinc-950 border border-zinc-700 text-zinc-100 placeholder-zinc-500 text-sm focus:outline-none focus:border-indigo-500"
+                    placeholder="Leader: yehezkiel.p"
+                    className={`${inputRowClass} px-0 py-2`}
                   />
                 </div>
-                <div>
-                  <label className="block text-xs font-bold text-zinc-300 mb-1.5">
+                <div className="px-3.5 pt-2.5 pb-1 relative">
+                  <label
+                    className={`block text-[10px] font-bold uppercase tracking-wider ${
+                      isDark ? 'text-zinc-400' : 'text-zinc-500'
+                    }`}
+                  >
                     Password
                   </label>
-                  <div className="relative">
+                  <div className="flex items-center">
                     <input
                       type={showPass ? 'text' : 'password'}
                       required
                       value={password}
                       onChange={(e) => setPassword(e.target.value)}
                       placeholder="Masukkan password..."
-                      className="w-full px-4 py-3 rounded-xl bg-zinc-950 border border-zinc-700 text-zinc-100 placeholder-zinc-500 text-sm pr-10 focus:outline-none focus:border-indigo-500"
+                      className={`${inputRowClass} px-0 py-2 pr-8`}
                     />
                     <button
                       type="button"
                       onClick={() => setShowPass(!showPass)}
-                      className="absolute right-3 top-3 text-zinc-400 hover:text-zinc-200"
+                      className="p-1.5 opacity-60 hover:opacity-100"
                     >
                       {showPass ? (
                         <EyeOff className="w-4 h-4" />
@@ -4006,202 +4958,179 @@ function AuthPortalView({ manager, onLoginSuccess, onRegisterSuccess }) {
                     </button>
                   </div>
                 </div>
-                <button
-                  type="submit"
-                  className="w-full py-3 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white font-extrabold text-sm flex items-center justify-center gap-2 shadow-lg shadow-indigo-600/25 transition-all"
-                >
-                  <LogIn className="w-4 h-4" />
-                  Masuk ke Sistem Persekutuan
-                </button>
-              </form>
-            ) : (
-              <form onSubmit={handleRegister} className="space-y-4">
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                  <div>
-                    <label className="block text-xs font-bold text-zinc-300 mb-1">
-                      Nama Lengkap *
-                    </label>
-                    <input
-                      type="text"
-                      required
-                      value={regForm.fullName}
-                      onChange={(e) =>
-                        setRegForm({ ...regForm, fullName: e.target.value })
-                      }
-                      placeholder="Nama lengkap..."
-                      className={inputClass}
-                    />
-                  </div>
-                  <div>
-                    <label className="block text-xs font-bold text-zinc-300 mb-1">
-                      Jenis Kelamin *
-                    </label>
-                    <select
-                      value={regForm.gender}
-                      onChange={(e) =>
-                        setRegForm({ ...regForm, gender: e.target.value })
-                      }
-                      className={inputClass}
-                    >
-                      <option value="Laki-laki">Laki-laki</option>
-                      <option value="Perempuan">Perempuan</option>
-                    </select>
-                  </div>
-                  <div>
-                    <label className="block text-xs font-bold text-zinc-300 mb-1">
-                      Kampus *
-                    </label>
-                    <input
-                      type="text"
-                      required
-                      value={regForm.campus}
-                      onChange={(e) =>
-                        setRegForm({ ...regForm, campus: e.target.value })
-                      }
-                      placeholder="Nama kampus..."
-                      className={inputClass}
-                    />
-                  </div>
-                  <div className="grid grid-cols-2 gap-2">
-                    <div>
-                      <label className="block text-xs font-bold text-zinc-300 mb-1">
-                        Angkatan *
-                      </label>
-                      <input
-                        type="number"
-                        required
-                        value={regForm.batch}
-                        onChange={(e) =>
-                          setRegForm({ ...regForm, batch: e.target.value })
-                        }
-                        className={inputClass}
-                      />
-                    </div>
-                    <div>
-                      <label className="block text-xs font-bold text-zinc-300 mb-1">
-                        Tgl Lahir *
-                      </label>
-                      <input
-                        type="date"
-                        required
-                        value={regForm.birthDate}
-                        onChange={(e) =>
-                          setRegForm({ ...regForm, birthDate: e.target.value })
-                        }
-                        className={inputClass}
-                      />
-                    </div>
-                  </div>
-                </div>
+              </KonstaList>
 
-                <div>
-                  <label className="block text-xs font-bold text-zinc-300 mb-1">
-                    Alamat Domisili *
-                  </label>
+              <button
+                type="submit"
+                className={`k-touchable w-full py-3.5 font-extrabold text-sm flex items-center justify-center gap-2 text-white shadow-lg ${
+                  isIos
+                    ? 'rounded-2xl bg-[#007aff] hover:bg-[#0071e3] shadow-[#007aff]/25'
+                    : 'rounded-full bg-[#6750a4] hover:bg-[#5a4494] shadow-[#6750a4]/25'
+                }`}
+              >
+                <LogIn className="w-4 h-4" />
+                Masuk ke YehezkielHub
+              </button>
+              <p
+                className={`text-[11px] text-center ${
+                  isDark ? 'text-zinc-500' : 'text-zinc-500'
+                }`}
+              >
+                {manager.storageMode === 'LOCAL_ONLY'
+                  ? 'Catatan: Hubungkan DEFAULT_FIREBASE_CONFIG di src/App.jsx agar data tersinkron ke semua perangkat.'
+                  : 'Siap diinstal di Layar Utama HP (PWA) • Notifikasi Push Aktif'}
+              </p>
+            </form>
+          ) : (
+            <form onSubmit={handleRegister} className="space-y-3">
+              <KonstaBlockTitle className="!px-1 !pt-0">
+                Biodata Pribadi
+              </KonstaBlockTitle>
+              <KonstaList>
+                <input
+                  type="text"
+                  required
+                  value={regForm.fullName}
+                  onChange={(e) =>
+                    setRegForm({ ...regForm, fullName: e.target.value })
+                  }
+                  placeholder="Nama Lengkap *"
+                  className={inputRowClass}
+                />
+                <div className="flex divide-x divide-zinc-500/20">
+                  <select
+                    value={regForm.gender}
+                    onChange={(e) =>
+                      setRegForm({ ...regForm, gender: e.target.value })
+                    }
+                    className={`${inputRowClass} w-1/2`}
+                  >
+                    <option value="Laki-laki">Laki-laki</option>
+                    <option value="Perempuan">Perempuan</option>
+                  </select>
+                  <input
+                    type="number"
+                    required
+                    value={regForm.batch}
+                    onChange={(e) =>
+                      setRegForm({ ...regForm, batch: e.target.value })
+                    }
+                    placeholder="Angkatan *"
+                    className={`${inputRowClass} w-1/2`}
+                  />
+                </div>
+                <input
+                  type="text"
+                  required
+                  value={regForm.campus}
+                  onChange={(e) =>
+                    setRegForm({ ...regForm, campus: e.target.value })
+                  }
+                  placeholder="Nama Kampus *"
+                  className={inputRowClass}
+                />
+                <div className="px-3.5 py-2 flex items-center justify-between gap-2">
+                  <span className="text-xs opacity-60 shrink-0">Tgl Lahir *</span>
+                  <input
+                    type="date"
+                    required
+                    value={regForm.birthDate}
+                    onChange={(e) =>
+                      setRegForm({ ...regForm, birthDate: e.target.value })
+                    }
+                    className={`${inputRowClass} !py-1 !px-0 text-right`}
+                  />
+                </div>
+                <input
+                  type="text"
+                  required
+                  value={regForm.address}
+                  onChange={(e) =>
+                    setRegForm({ ...regForm, address: e.target.value })
+                  }
+                  placeholder="Alamat Domisili *"
+                  className={inputRowClass}
+                />
+              </KonstaList>
+
+              <KonstaBlockTitle className="!px-1">
+                Akun & Pembimbing Pemuridan
+              </KonstaBlockTitle>
+              <KonstaList>
+                <input
+                  type="text"
+                  required
+                  value={regForm.username}
+                  onChange={(e) =>
+                    setRegForm({ ...regForm, username: e.target.value })
+                  }
+                  placeholder="Username *"
+                  className={inputRowClass}
+                />
+                <input
+                  type="email"
+                  required
+                  value={regForm.email}
+                  onChange={(e) =>
+                    setRegForm({ ...regForm, email: e.target.value })
+                  }
+                  placeholder="Email *"
+                  className={inputRowClass}
+                />
+                <input
+                  type="password"
+                  required
+                  value={regForm.password}
+                  onChange={(e) =>
+                    setRegForm({ ...regForm, password: e.target.value })
+                  }
+                  placeholder="Password *"
+                  className={inputRowClass}
+                />
+                <select
+                  value={regForm.mentorId}
+                  onChange={(e) =>
+                    setRegForm({ ...regForm, mentorId: e.target.value })
+                  }
+                  className={inputRowClass}
+                >
+                  {approvedMembers.map((m) => (
+                    <option key={m.id} value={m.id}>
+                      Pembimbing: {m.fullName}
+                    </option>
+                  ))}
+                  <option value="EXTERNAL">
+                    Lain-lain (Pembimbing Luar Persekutuan)
+                  </option>
+                </select>
+                {regForm.mentorId === 'EXTERNAL' && (
                   <input
                     type="text"
                     required
-                    value={regForm.address}
+                    value={regForm.externalMentorName}
                     onChange={(e) =>
-                      setRegForm({ ...regForm, address: e.target.value })
+                      setRegForm({
+                        ...regForm,
+                        externalMentorName: e.target.value
+                      })
                     }
-                    placeholder="Alamat lengkap..."
-                    className={inputClass}
+                    placeholder="Nama Pembimbing Eksternal *"
+                    className={inputRowClass}
                   />
-                </div>
+                )}
+              </KonstaList>
 
-                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-                  <div>
-                    <label className="block text-xs font-bold text-zinc-300 mb-1">
-                      Username *
-                    </label>
-                    <input
-                      type="text"
-                      required
-                      value={regForm.username}
-                      onChange={(e) =>
-                        setRegForm({ ...regForm, username: e.target.value })
-                      }
-                      className={inputClass}
-                    />
-                  </div>
-                  <div>
-                    <label className="block text-xs font-bold text-zinc-300 mb-1">
-                      Email *
-                    </label>
-                    <input
-                      type="email"
-                      required
-                      value={regForm.email}
-                      onChange={(e) =>
-                        setRegForm({ ...regForm, email: e.target.value })
-                      }
-                      className={inputClass}
-                    />
-                  </div>
-                  <div>
-                    <label className="block text-xs font-bold text-zinc-300 mb-1">
-                      Password *
-                    </label>
-                    <input
-                      type="password"
-                      required
-                      value={regForm.password}
-                      onChange={(e) =>
-                        setRegForm({ ...regForm, password: e.target.value })
-                      }
-                      className={inputClass}
-                    />
-                  </div>
-                </div>
-
-                <div className="p-4 rounded-2xl bg-indigo-950/30 border border-indigo-500/30 space-y-2.5">
-                  <label className="block text-xs font-extrabold text-indigo-300">
-                    Pilih Nama Pembimbing (Mentor Pemuridan) *
-                  </label>
-                  <select
-                    value={regForm.mentorId}
-                    onChange={(e) =>
-                      setRegForm({ ...regForm, mentorId: e.target.value })
-                    }
-                    className={inputClass}
-                  >
-                    {approvedMembers.map((m) => (
-                      <option key={m.id} value={m.id}>
-                        {m.fullName} — {m.campus} ({m.registrationNumber})
-                      </option>
-                    ))}
-                    <option value="EXTERNAL">
-                      Lain-lain (Pembimbing dari Luar Persekutuan)
-                    </option>
-                  </select>
-                  {regForm.mentorId === 'EXTERNAL' && (
-                    <input
-                      type="text"
-                      required
-                      value={regForm.externalMentorName}
-                      onChange={(e) =>
-                        setRegForm({
-                          ...regForm,
-                          externalMentorName: e.target.value
-                        })
-                      }
-                      placeholder="Isi keterangan nama pembimbing dari luar..."
-                      className="w-full px-3.5 py-2.5 rounded-xl bg-zinc-950 border border-amber-500/60 text-zinc-100 text-xs"
-                    />
-                  )}
-                </div>
-
-                <button
-                  type="submit"
-                  className="w-full py-3 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-zinc-950 font-extrabold text-sm flex items-center justify-center gap-2 shadow-lg transition-all"
-                >
-                  <UserPlus className="w-4 h-4" />
-                  Kirim Pendaftaran (Menunggu Validasi Leader/Sekretaris)
-                </button>
-              </form>
-            )}
-          </div>
+              <button
+                type="submit"
+                className={`k-touchable w-full py-3.5 font-extrabold text-sm flex items-center justify-center gap-2 text-zinc-950 shadow-lg ${
+                  isIos ? 'rounded-2xl bg-emerald-400' : 'rounded-full bg-emerald-400'
+                }`}
+              >
+                <UserPlus className="w-4 h-4" />
+                Kirim Pendaftaran Anggota
+              </button>
+            </form>
+          )}
         </div>
       </div>
     </div>
@@ -4219,12 +5148,12 @@ function OverviewDashboardView({
   onCommentAdded,
   onToast
 }) {
+  const { isIos, isDark } = useKonstaTheme();
   const approvedMembers = manager.getApprovedMembers();
   const pendingMembers = manager.getPendingMembers();
   const pendingMentorRequests = manager.getPendingMentorChangeRequests();
   const allEvents = manager.getAllEvents();
   const myRelatedReports = manager.getReportsRelatedToMember(currentUser.id);
-  const isDiscipler = currentUser.isDiscipler(approvedMembers);
   const myCurriculum = currentUser.getCurriculumProgress(
     manager.discipleshipReports
   );
@@ -4281,682 +5210,475 @@ function OverviewDashboardView({
     if (onCommentAdded) onCommentAdded();
   };
 
+  const quickActions = [
+    { id: 'reports', label: 'Lapor', icon: ClipboardList, bg: 'bg-amber-500' },
+    { id: 'tree', label: 'Pohon', icon: GitFork, bg: 'bg-emerald-500' },
+    { id: 'prayers', label: 'Doa', icon: Heart, bg: 'bg-rose-500' },
+    { id: 'directory', label: 'Anggota', icon: Users, bg: 'bg-indigo-500' },
+    { id: 'finance', label: 'Kas', icon: Wallet, bg: 'bg-teal-500' },
+    ...(currentUser.canManageEvents() || currentUser.isLeader()
+      ? [{ id: 'events', label: 'Acara', icon: Calendar, bg: 'bg-purple-500' }]
+      : []),
+    ...(currentUser.canValidate()
+      ? [
+          {
+            id: 'validation',
+            label: 'Validasi',
+            icon: ShieldCheck,
+            bg: 'bg-sky-500',
+            badge: pendingMembers.length + pendingMentorRequests.length
+          }
+        ]
+      : []),
+    { id: 'profile', label: 'Profil', icon: Edit3, bg: 'bg-zinc-600' }
+  ];
+
   return (
-    <div className="space-y-6">
-      {/* Banner Pintas Aktivasi Push Notification HP (jika belum aktif) */}
+    <div className="space-y-4">
+      <div className="k-dark-card bg-gradient-to-r from-zinc-900 via-indigo-950/80 to-zinc-900 rounded-3xl p-4 sm:p-5 border border-white/10 text-white shadow-lg space-y-3">
+        <div className="flex items-start justify-between gap-3 k-keep-row">
+          <div className="min-w-0 space-y-1">
+            <span className="inline-block font-mono text-[10px] px-2 py-0.5 rounded-full bg-white/15 text-amber-300 font-bold">
+              {currentUser.registrationNumber}
+            </span>
+            <h1 className="text-xl font-black tracking-tight leading-tight k-keep-white">
+              Shalom, {currentUser.fullName}!
+            </h1>
+            <p className="text-[11px] text-zinc-300 truncate">
+              {currentUser.getRoleBadgeInfo().label} • Pembimbing:{' '}
+              <strong className="text-amber-300">
+                {currentUser.getMentorDisplayName(approvedMembers)}
+              </strong>
+            </p>
+          </div>
+          <div className="w-11 h-11 rounded-2xl bg-white/10 border border-white/15 flex items-center justify-center shrink-0">
+            <Crown className="w-5 h-5 text-amber-300" />
+          </div>
+        </div>
+
+        <div className="flex flex-wrap gap-1.5">
+          <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-white/15 text-white k-keep-white">
+            {currentUser.academicStatus || ACADEMIC_STATUS.MAHASISWA_AKTIF}
+          </span>
+          <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-500/25 text-emerald-200 k-keep-white">
+            BDK-PK: {myCurriculum.percentage}%
+          </span>
+          {myHealth.isDiscipler && (
+            <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-amber-400/25 text-amber-200 k-keep-white">
+              {myHealth.label}
+            </span>
+          )}
+        </div>
+      </div>
+
       {pushStatus.permission !== 'granted' && (
-        <div className="bg-indigo-950/50 border border-indigo-500/40 rounded-2xl p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs">
-          <div className="flex items-start sm:items-center gap-3">
-            <div className="w-9 h-9 rounded-xl bg-indigo-600/30 border border-indigo-500/40 flex items-center justify-center text-indigo-300 shrink-0">
+        <div
+          onClick={() => onNavigate('notifications')}
+          className={`k-touchable cursor-pointer rounded-2xl p-3.5 border flex items-center justify-between gap-3 k-keep-row ${
+            isDark
+              ? 'bg-indigo-950/50 border-indigo-500/40'
+              : 'bg-indigo-50 border-indigo-200'
+          }`}
+        >
+          <div className="flex items-center gap-3 min-w-0">
+            <div className="w-9 h-9 rounded-xl bg-indigo-600 flex items-center justify-center text-white shrink-0">
               <BellRing className="w-4 h-4" />
             </div>
-            <div>
-              <p className="font-extrabold text-white">
-                Aktifkan Push Notification di Browser HP (Android / iOS)
+            <div className="min-w-0">
+              <p className="text-xs font-extrabold truncate">
+                Aktifkan Push Notification HP
               </p>
-              <p className="text-zinc-300 mt-0.5">
+              <p className="text-[11px] opacity-75 truncate">
                 {pushStatus.needsIOSHomeScreen
-                  ? 'Terdeteksi iPhone/iPad: Ketuk ikon Share → "Add to Home Screen" terlebih dahulu agar notifikasi muncul di layar kunci.'
-                  : 'Terima pemberitahuan jadwal pelayanan, validasi akun & pengumuman acara secara real-time di HP Anda.'}
+                  ? 'iPhone: Ketuk Share → Add to Home Screen dulu'
+                  : 'Terima notif jadwal & pengumuman saat layar terkunci'}
               </p>
             </div>
           </div>
-          <button
-            type="button"
-            onClick={() => onNavigate('notifications')}
-            className="px-4 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white font-extrabold shrink-0 self-start sm:self-auto"
-          >
-            Atur Push Notification HP
-          </button>
+          <ChevronRight className="w-4 h-4 opacity-60 shrink-0" />
         </div>
       )}
 
-      {/* Banner Sambutan */}
-      <div className="bg-gradient-to-r from-zinc-900 via-indigo-950/60 to-zinc-900 rounded-3xl p-6 border border-zinc-800 text-white shadow-xl flex flex-col lg:flex-row lg:items-center justify-between gap-4">
-        <div className="space-y-2">
-          <div className="flex flex-wrap items-center gap-2">
-            <span className="font-mono text-xs px-2.5 py-0.5 rounded-md bg-zinc-800 border border-zinc-700 text-amber-300 font-bold">
-              {currentUser.registrationNumber}
-            </span>
-            <CommitteeRoleBadge member={currentUser} />
-            <AcademicStatusBadge member={currentUser} />
-            <DiscipleshipBadges
-              member={currentUser}
-              allMembers={approvedMembers}
-            />
-            {currentUser.canManageEvents() && (
-              <span className="px-2.5 py-0.5 rounded-full text-xs font-extrabold bg-rose-500/20 text-rose-300 border border-rose-500/40">
-                Otoritas Modul Event/Acara Aktif
-              </span>
-            )}
-          </div>
-          <h1 className="text-2xl sm:text-3xl font-extrabold tracking-tight">
-            Shalom, {currentUser.fullName}!
-          </h1>
-          <p className="text-xs text-zinc-300">
-            {currentUser.campus} (Angkatan {currentUser.batch}) • Pembimbing:{' '}
-            <strong className="text-amber-300">
-              {currentUser.getMentorDisplayName(approvedMembers)}
-            </strong>
-          </p>
-        </div>
-
-        <div className="flex flex-wrap gap-2">
-          {(currentUser.canManageEvents() || currentUser.isLeader()) && (
-            <button
-              onClick={() => onNavigate('events')}
-              className="px-4 py-2.5 rounded-xl bg-rose-600 hover:bg-rose-500 text-white text-xs font-extrabold inline-flex items-center gap-1.5 shadow-lg transition-all"
-            >
-              <Calendar className="w-4 h-4" />
-              {currentUser.canManageEvents()
-                ? '+ Kelola Event / Acara'
-                : 'Akses Modul Acara'}
-            </button>
-          )}
-          {isDiscipler && (
-            <button
-              onClick={() => onNavigate('reports')}
-              className="px-4 py-2.5 rounded-xl bg-amber-400 hover:bg-amber-300 text-zinc-950 text-xs font-extrabold inline-flex items-center gap-1.5 shadow-lg transition-all"
-            >
-              <ClipboardList className="w-4 h-4" />+ Report Pemuridan
-            </button>
-          )}
-          <button
-            onClick={() => onNavigate('tree')}
-            className="px-4 py-2.5 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-zinc-950 text-xs font-extrabold inline-flex items-center gap-1.5 shadow-lg transition-all"
-          >
-            <GitFork className="w-4 h-4" />
-            Pohon Pemuridan
-          </button>
+      <div>
+        <KonstaBlockTitle>Menu Cepat</KonstaBlockTitle>
+        <div className="grid grid-cols-4 k-keep-grid-4 gap-2">
+          {quickActions.map((act) => {
+            const Icon = act.icon;
+            return (
+              <button
+                key={act.id}
+                type="button"
+                onClick={() => onNavigate(act.id)}
+                className={`k-touchable relative p-2.5 flex flex-col items-center justify-center gap-1.5 bg-zinc-900 border border-zinc-800 ${
+                  isIos ? 'rounded-2xl' : 'rounded-xl'
+                }`}
+              >
+                <div
+                  className={`relative w-10 h-10 ${
+                    isIos ? 'rounded-xl' : 'rounded-full'
+                  } ${act.bg} flex items-center justify-center text-white shadow-sm`}
+                >
+                  <Icon className="w-5 h-5" />
+                  {act.badge > 0 && (
+                    <span className="absolute -top-1 -right-1 min-w-[16px] h-[16px] px-1 rounded-full bg-rose-600 text-white text-[9px] font-black flex items-center justify-center">
+                      {act.badge}
+                    </span>
+                  )}
+                </div>
+                <span className="text-[11px] font-bold truncate max-w-full">
+                  {act.label}
+                </span>
+              </button>
+            );
+          })}
         </div>
       </div>
 
-      {/* Ringkasan Statistik */}
-      <div
-        className={`grid grid-cols-1 sm:grid-cols-2 ${currentUser.canValidate() ? 'xl:grid-cols-4' : 'xl:grid-cols-3'
-          } gap-4`}
-      >
-        <div className="bg-zinc-900/90 p-5 rounded-2xl border border-zinc-800 shadow-md flex items-start justify-between">
-          <div>
-            <span className="text-xs font-semibold text-zinc-400">
+      <div className="grid grid-cols-2 k-keep-grid-2 gap-2.5">
+        <div
+          onClick={() => onNavigate('directory')}
+          className="k-touchable cursor-pointer bg-zinc-900 p-3.5 rounded-2xl border border-zinc-800 flex items-center justify-between gap-2 k-keep-row"
+        >
+          <div className="min-w-0">
+            <span className="text-[10px] font-bold text-zinc-400 block">
               Anggota Aktif
             </span>
-            <p className="text-2xl font-extrabold text-white mt-1">
-              {approvedMembers.length} Orang
-            </p>
-            <p className="text-[11px] text-emerald-400 font-semibold mt-1">
-              Semua Anggota adalah Murid
+            <p className="text-lg font-black mt-0.5">
+              {approvedMembers.length}
             </p>
           </div>
-          <div className="w-10 h-10 rounded-xl bg-indigo-500/15 border border-indigo-500/30 flex items-center justify-center text-indigo-400">
-            <Users className="w-5 h-5" />
-          </div>
+          <Users className="w-5 h-5 text-indigo-400 shrink-0" />
         </div>
 
-        <div className="bg-zinc-900/90 p-5 rounded-2xl border border-zinc-800 shadow-md flex items-start justify-between">
-          <div>
-            <span className="text-xs font-semibold text-zinc-400">
-              Event / Acara Persekutuan
+        <div
+          onClick={() => onNavigate('reports')}
+          className="k-touchable cursor-pointer bg-zinc-900 p-3.5 rounded-2xl border border-zinc-800 flex items-center justify-between gap-2 k-keep-row"
+        >
+          <div className="min-w-0">
+            <span className="text-[10px] font-bold text-zinc-400 block">
+              Pertemuan Saya
             </span>
-            <p className="text-2xl font-extrabold text-indigo-400 mt-1">
-              {allEvents.length} Acara
-            </p>
-            <p className="text-[11px] text-zinc-400 mt-1">
-              {
-                allEvents.filter(
-                  (e) => e.getDynamicStatus() === EVENT_STATUS.AKAN_DATANG
-                ).length
-              }{' '}
-              Akan datang •{' '}
-              {
-                allEvents.filter(
-                  (e) => e.getDynamicStatus() === EVENT_STATUS.SUDAH_BERLALU
-                ).length
-              }{' '}
-              Berlalu
+            <p className="text-lg font-black text-emerald-400 mt-0.5">
+              {myRelatedReports.length}x
             </p>
           </div>
-          <div className="w-10 h-10 rounded-xl bg-rose-500/15 border border-rose-500/30 flex items-center justify-center text-rose-400">
-            <Calendar className="w-5 h-5" />
-          </div>
+          <ClipboardList className="w-5 h-5 text-emerald-400 shrink-0" />
         </div>
 
-        <div className="bg-zinc-900/90 p-5 rounded-2xl border border-zinc-800 shadow-md flex items-start justify-between">
-          <div>
-            <span className="text-xs font-semibold text-zinc-400">
-              Riwayat Pemuridan Saya
+        <div
+          onClick={() => onNavigate('prayers')}
+          className="k-touchable cursor-pointer bg-zinc-900 p-3.5 rounded-2xl border border-zinc-800 flex items-center justify-between gap-2 k-keep-row"
+        >
+          <div className="min-w-0">
+            <span className="text-[10px] font-bold text-zinc-400 block">
+              Pokok Doa
             </span>
-            <p className="text-2xl font-extrabold text-emerald-400 mt-1">
-              {myRelatedReports.length} Pertemuan
-            </p>
-            <p className="text-[11px] text-zinc-400 mt-1">
-              Terkait langsung dengan Anda
+            <p className="text-lg font-black text-rose-400 mt-0.5">
+              {visiblePrayers.length}
             </p>
           </div>
-          <div className="w-10 h-10 rounded-xl bg-emerald-500/15 border border-emerald-500/30 flex items-center justify-center text-emerald-400">
-            <ClipboardList className="w-5 h-5" />
-          </div>
+          <Heart className="w-5 h-5 text-rose-400 shrink-0" />
         </div>
 
-        {currentUser.canValidate() && (
-          <div
-            onClick={() => onNavigate('validation')}
-            className="bg-zinc-900/90 hover:bg-zinc-900 p-5 rounded-2xl border border-zinc-800 hover:border-amber-500/40 shadow-md flex items-start justify-between cursor-pointer transition-colors"
+        <div
+          onClick={() => onNavigate('finance')}
+          className="k-touchable cursor-pointer bg-zinc-900 p-3.5 rounded-2xl border border-zinc-800 flex items-center justify-between gap-2 k-keep-row"
+        >
+          <div className="min-w-0">
+            <span className="text-[10px] font-bold text-zinc-400 block">
+              Saldo Kas
+            </span>
+            <p className="text-xs font-black text-amber-400 mt-1 truncate">
+              {formatRupiah(financeSummary.balance)}
+            </p>
+          </div>
+          <Wallet className="w-5 h-5 text-amber-400 shrink-0" />
+        </div>
+      </div>
+
+      <div>
+        <KonstaBlockTitle>
+          <span>
+            Ulang Tahun • {MONTH_NAMES_ID[selectedBirthdayMonth - 1]} (
+            {monthlyBirthdays.length})
+          </span>
+          <select
+            value={selectedBirthdayMonth}
+            onChange={(e) => setSelectedBirthdayMonth(Number(e.target.value))}
+            className="text-[11px] font-bold rounded-lg px-2 py-0.5 bg-zinc-900 border border-zinc-800 normal-case tracking-normal"
           >
-            <div>
-              <span className="text-xs font-semibold text-zinc-400">
-                Antrean Validasi
-              </span>
-              <p className="text-2xl font-extrabold text-amber-400 mt-1">
-                {pendingMembers.length + pendingMentorRequests.length}{' '}
-                Permohonan
-              </p>
-              <p className="text-[11px] text-zinc-400 mt-1">
-                {pendingMembers.length} pendaftar •{' '}
-                {pendingMentorRequests.length} ubah mentor
-              </p>
-            </div>
-            <div className="w-10 h-10 rounded-xl bg-amber-500/15 border border-amber-500/30 flex items-center justify-center text-amber-400">
-              <ShieldCheck className="w-5 h-5" />
-            </div>
-          </div>
-        )}
-      </div>
+            {MONTH_NAMES_ID.map((mName, idx) => (
+              <option key={mName} value={idx + 1}>
+                {mName}
+                {idx + 1 === currentMonthNumber ? ' (Ini)' : ''}
+              </option>
+            ))}
+          </select>
+        </KonstaBlockTitle>
 
-      {/* SECTION ULANG TAHUN BULAN BERJALAN */}
-      <div className="bg-zinc-900/90 rounded-3xl border border-zinc-800 p-5 sm:p-6 shadow-lg space-y-4">
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-zinc-800 pb-4">
-          <div className="flex items-start gap-3">
-            <div className="w-11 h-11 rounded-2xl bg-amber-500/15 border border-amber-500/30 flex items-center justify-center text-amber-400 shrink-0">
-              <Sparkles className="w-5 h-5" />
-            </div>
-            <div>
-              <span className="text-[11px] font-extrabold uppercase tracking-wider text-amber-400 block">
-                Sukacita Persekutuan • Urut Tanggal Paling Awal
-              </span>
-              <h2 className="text-lg font-extrabold text-white">
-                Daftar Ulang Tahun Bulan{' '}
-                {MONTH_NAMES_ID[selectedBirthdayMonth - 1]} (
-                {monthlyBirthdays.length} Anggota)
-              </h2>
-              <p className="text-xs text-zinc-400">
-                Menampilkan anggota yang berulang tahun pada bulan tersebut,
-                diurutkan dari tanggal paling awal (tanggal 1 s/d akhir bulan).
-              </p>
-            </div>
-          </div>
-
-          <div className="flex items-center gap-2 self-start sm:self-auto">
-            <select
-              value={selectedBirthdayMonth}
-              onChange={(e) => setSelectedBirthdayMonth(Number(e.target.value))}
-              className="px-3.5 py-2 rounded-xl bg-zinc-950 border border-zinc-700 text-xs font-bold text-zinc-100 focus:outline-none focus:border-amber-400"
-            >
-              {MONTH_NAMES_ID.map((mName, idx) => (
-                <option key={mName} value={idx + 1}>
-                  Bulan {mName}
-                  {idx + 1 === currentMonthNumber ? ' (Bulan Ini)' : ''}
-                </option>
-              ))}
-            </select>
-            {selectedBirthdayMonth !== currentMonthNumber && (
-              <button
-                type="button"
-                onClick={() => setSelectedBirthdayMonth(currentMonthNumber)}
-                className="px-3 py-2 rounded-xl bg-amber-400 hover:bg-amber-300 text-zinc-950 text-xs font-extrabold transition-colors"
-              >
-                Bulan Ini
-              </button>
-            )}
-          </div>
-        </div>
-
-        {monthlyBirthdays.length === 0 ? (
-          <div className="p-6 rounded-2xl bg-zinc-950 border border-zinc-800 text-center text-xs text-zinc-500">
-            Belum ada anggota yang tercatat berulang tahun pada bulan{' '}
-            <strong className="text-zinc-300">
-              {MONTH_NAMES_ID[selectedBirthdayMonth - 1]}
-            </strong>
-            .
-          </div>
-        ) : (
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3.5">
-            {monthlyBirthdays.map((item, index) => {
-              const isBirthdayToday =
-                selectedBirthdayMonth === currentMonthNumber &&
-                item.birthDay === currentDayNumber;
-
-              return (
-                <div
-                  key={item.member.id}
-                  className={`p-4 rounded-2xl border flex items-center gap-3.5 transition-all ${isBirthdayToday
-                      ? 'bg-gradient-to-r from-amber-500/20 via-zinc-900 to-zinc-950 border-amber-400 shadow-lg shadow-amber-500/10'
-                      : 'bg-zinc-950/90 border-zinc-800 hover:border-zinc-700'
-                    }`}
-                >
+        <div className="bg-zinc-900 rounded-2xl border border-zinc-800 p-3.5">
+          {monthlyBirthdays.length === 0 ? (
+            <p className="text-xs text-zinc-500 text-center py-2">
+              Belum ada ulang tahun di bulan{' '}
+              {MONTH_NAMES_ID[selectedBirthdayMonth - 1]}.
+            </p>
+          ) : (
+            <div className="flex gap-2.5 overflow-x-auto k-scroll-area pb-1">
+              {monthlyBirthdays.map((item, idx) => {
+                const isToday =
+                  selectedBirthdayMonth === currentMonthNumber &&
+                  item.birthDay === currentDayNumber;
+                return (
                   <div
-                    className={`w-14 h-14 rounded-2xl flex flex-col items-center justify-center shrink-0 border ${isBirthdayToday
-                        ? 'bg-amber-400 text-zinc-950 border-amber-300'
-                        : 'bg-zinc-900 text-amber-300 border-zinc-700'
-                      }`}
+                    key={item.member.id}
+                    className={`shrink-0 w-36 p-3 rounded-2xl border flex flex-col gap-1.5 ${
+                      isToday
+                        ? 'bg-amber-400/20 border-amber-400'
+                        : 'bg-zinc-950 border-zinc-800'
+                    }`}
                   >
-                    <span className="text-[10px] font-extrabold uppercase tracking-wider leading-none">
-                      {MONTH_NAMES_ID[item.birthMonth - 1].slice(0, 3)}
-                    </span>
-                    <span className="text-xl font-black leading-tight mt-0.5">
-                      {String(item.birthDay).padStart(2, '0')}
-                    </span>
-                  </div>
-
-                  <div className="min-w-0 flex-1 space-y-1">
-                    <div className="flex items-center justify-between gap-1.5">
-                      <span className="text-[10px] font-mono font-bold text-zinc-400">
-                        #{index + 1} • {item.member.registrationNumber}
+                    <div className="flex items-center justify-between k-keep-row">
+                      <span
+                        className={`text-sm font-black ${
+                          isToday ? 'text-amber-400' : 'text-indigo-400'
+                        }`}
+                      >
+                        {String(item.birthDay).padStart(2, '0')}{' '}
+                        {MONTH_NAMES_ID[item.birthMonth - 1].slice(0, 3)}
                       </span>
-                      {isBirthdayToday && (
-                        <span className="px-2 py-0.5 rounded-full bg-amber-400 text-zinc-950 font-extrabold text-[10px] shrink-0">
-                          🎂 Hari Ini!
-                        </span>
-                      )}
+                      <span className="text-[10px] font-bold text-zinc-500">
+                        {isToday ? '🎂' : `#${idx + 1}`}
+                      </span>
                     </div>
-                    <h3 className="text-sm font-extrabold text-white truncate">
+                    <p className="text-xs font-extrabold truncate">
                       {item.member.fullName}
-                    </h3>
-                    <p className="text-[11px] text-zinc-400 truncate">
-                      {item.member.campus} (Angkatan {item.member.batch})
                     </p>
+                    <span className="text-[10px] text-zinc-400 truncate">
+                      {item.member.campus}
+                    </span>
                   </div>
-                </div>
-              );
-            })}
-          </div>
-        )}
+                );
+              })}
+            </div>
+          )}
+        </div>
       </div>
 
-      {/* TRACKER KURIKULUM BUKU & INDIKATOR KESEHATAN PEMURIDAN */}
-      <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
-        <div className="lg:col-span-8 bg-zinc-900/90 rounded-3xl border border-zinc-800 p-5 sm:p-6 shadow-lg space-y-4">
-          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 border-b border-zinc-800 pb-3">
-            <div>
-              <span className="text-[11px] font-extrabold uppercase tracking-wider text-emerald-400 block">
-                Tracker Kurikulum Pemuridan Personal
-              </span>
-              <h2 className="text-base font-extrabold text-white">
-                Progres Materi Buku BDK-1 s/d PK-3 ({myCurriculum.percentage}%)
-              </h2>
-            </div>
-            <span className="px-3 py-1 rounded-full bg-emerald-500/15 border border-emerald-500/30 text-emerald-300 text-xs font-extrabold self-start sm:self-auto">
-              {myCurriculum.completedBooksCount} / {myCurriculum.totalBooks} Buku
-              Tersentuh
-            </span>
-          </div>
-
-          <div className="w-full h-2.5 rounded-full bg-zinc-950 overflow-hidden border border-zinc-800">
+      <div>
+        <KonstaBlockTitle>
+          <span>Progres Kurikulum Pemuridan ({myCurriculum.percentage}%)</span>
+          <span>
+            {myCurriculum.completedBooksCount}/{myCurriculum.totalBooks} Buku
+          </span>
+        </KonstaBlockTitle>
+        <div className="bg-zinc-900 rounded-2xl border border-zinc-800 p-4 space-y-3">
+          <div className="w-full h-2 rounded-full bg-zinc-950 overflow-hidden">
             <div
-              className="h-full bg-gradient-to-r from-emerald-500 to-indigo-500 transition-all duration-500"
-              style={{ width: `${Math.max(6, myCurriculum.percentage)}%` }}
+              className="h-full bg-gradient-to-r from-emerald-500 to-indigo-500 rounded-full transition-all duration-500"
+              style={{ width: `${Math.max(5, myCurriculum.percentage)}%` }}
             />
           </div>
-
-          <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-6 gap-2.5">
+          <div className="grid grid-cols-3 k-keep-grid-3 gap-2">
             {myCurriculum.bookBreakdown.map((b) => {
               const active = b.totalSessions > 0;
               return (
                 <div
                   key={b.book}
-                  className={`p-3 rounded-2xl border text-xs flex flex-col justify-between ${active
-                      ? 'bg-emerald-950/30 border-emerald-500/40 text-emerald-200'
-                      : 'bg-zinc-950 border-zinc-800 text-zinc-500'
-                    }`}
+                  className={`p-2.5 rounded-xl border text-center ${
+                    active
+                      ? 'bg-emerald-500/15 border-emerald-500/40'
+                      : 'bg-zinc-950 border-zinc-800 opacity-70'
+                  }`}
                 >
-                  <div className="flex items-center justify-between">
-                    <span className="font-extrabold text-white">{b.book}</span>
+                  <div className="flex items-center justify-center gap-1">
+                    <span className="text-xs font-extrabold">{b.book}</span>
                     {active && (
-                      <CheckCircle className="w-3.5 h-3.5 text-emerald-400" />
+                      <CheckCircle className="w-3 h-3 text-emerald-400" />
                     )}
                   </div>
-                  <p className="text-[11px] font-bold mt-2">
-                    {b.totalSessions} Pertemuan
+                  <p className="text-[10px] text-zinc-400 mt-0.5">
+                    {b.totalSessions}x sesi
                   </p>
-                  <span className="text-[10px] opacity-75">
-                    Murid: {b.menteeCount}x • Pemurid: {b.disciplerCount}x
-                  </span>
                 </div>
               );
             })}
           </div>
         </div>
-
-        <div className="lg:col-span-4 bg-zinc-900/90 rounded-3xl border border-zinc-800 p-5 sm:p-6 shadow-lg flex flex-col justify-between gap-4">
-          <div className="space-y-3">
-            <span className="text-[11px] font-extrabold uppercase tracking-wider text-amber-400 block">
-              Discipleship Health & Komunitas
-            </span>
-            <div
-              className={`p-4 rounded-2xl border text-xs space-y-1.5 ${myHealth.level === 'GREEN'
-                  ? 'bg-emerald-500/15 border-emerald-500/40 text-emerald-200'
-                  : myHealth.level === 'YELLOW'
-                    ? 'bg-amber-500/15 border-amber-500/40 text-amber-200'
-                    : myHealth.level === 'RED'
-                      ? 'bg-rose-500/15 border-rose-500/40 text-rose-200'
-                      : 'bg-zinc-950 border-zinc-800 text-zinc-300'
-                }`}
-            >
-              <div className="flex items-center justify-between">
-                <span className="font-extrabold flex items-center gap-1.5">
-                  <Activity className="w-4 h-4" />
-                  Status Kelompok Pemuridan
-                </span>
-                {myHealth.isDiscipler && (
-                  <span className="px-2 py-0.5 rounded-full text-[10px] font-black bg-black/30">
-                    {myHealth.level}
-                  </span>
-                )}
-              </div>
-              <p className="font-bold text-white text-sm">{myHealth.label}</p>
-              {myHealth.lastMeetingDate && (
-                <p className="text-[11px] opacity-80">
-                  Pertemuan terakhir: {formatDateID(myHealth.lastMeetingDate)}
-                </p>
-              )}
-            </div>
-
-            <div className="grid grid-cols-2 gap-2.5 text-xs">
-              <div
-                onClick={() => onNavigate('prayers')}
-                className="p-3 rounded-2xl bg-zinc-950 hover:bg-zinc-900 border border-zinc-800 cursor-pointer transition-colors"
-              >
-                <span className="text-rose-400 font-extrabold flex items-center gap-1">
-                  <Heart className="w-3.5 h-3.5" /> Pokok Doa
-                </span>
-                <p className="text-base font-extrabold text-white mt-1">
-                  {visiblePrayers.length} Doa
-                </p>
-              </div>
-              <div
-                onClick={() => onNavigate('finance')}
-                className="p-3 rounded-2xl bg-zinc-950 hover:bg-zinc-900 border border-zinc-800 cursor-pointer transition-colors"
-              >
-                <span className="text-emerald-400 font-extrabold flex items-center gap-1">
-                  <Wallet className="w-3.5 h-3.5" /> Saldo Kas
-                </span>
-                <p className="text-sm font-extrabold text-white mt-1 truncate">
-                  {formatRupiah(financeSummary.balance)}
-                </p>
-              </div>
-            </div>
-          </div>
-
-          <button
-            type="button"
-            onClick={() => onNavigate('prayers')}
-            className="w-full py-2.5 rounded-xl bg-zinc-800 hover:bg-zinc-700 text-zinc-100 text-xs font-extrabold inline-flex items-center justify-center gap-1.5 transition-colors"
-          >
-            <Heart className="w-3.5 h-3.5 text-rose-400" />
-            Buka Dinding Pokok Doa & Kesaksian
-          </button>
-        </div>
       </div>
 
-      {/* SECTION 1: DAFTAR EVENT / ACARA PERSEKUTUAN */}
-      <div className="bg-zinc-900/90 rounded-3xl border border-zinc-800 p-5 sm:p-6 shadow-lg space-y-5">
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-zinc-800 pb-4">
-          <div>
-            <span className="text-[11px] font-extrabold uppercase tracking-wider text-indigo-400 block">
-              Agenda & Ibadah Raya Persekutuan
-            </span>
-            <h2 className="text-lg font-extrabold text-white">
-              Event & Acara Persekutuan ({allEvents.length})
-            </h2>
-            <p className="text-xs text-zinc-400">
-              Status otomatis{' '}
-              <strong className="text-emerald-400">Akan datang</strong> atau{' '}
-              <strong className="text-zinc-300">Sudah berlalu</strong> sesuai
-              tanggal acara. Setiap anggota dapat berkomentar.
-            </p>
-          </div>
-          <div className="inline-flex bg-zinc-950 p-1 rounded-xl border border-zinc-800 self-start">
-            {[
-              { id: 'ALL', label: 'Semua' },
-              { id: 'UPCOMING', label: 'Akan datang' },
-              { id: 'PAST', label: 'Sudah berlalu' }
-            ].map((f) => (
-              <button
-                key={f.id}
-                onClick={() => setEventFilter(f.id)}
-                className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-all ${eventFilter === f.id
-                    ? 'bg-indigo-600 text-white shadow-sm'
-                    : 'text-zinc-400 hover:text-zinc-200'
-                  }`}
-              >
-                {f.label}
-              </button>
-            ))}
-          </div>
-        </div>
+      <div className="space-y-3">
+        <KonstaBlockTitle>
+          <span>Agenda & Event ({allEvents.length})</span>
+        </KonstaBlockTitle>
+        <KonstaSegmented
+          value={eventFilter}
+          onChange={setEventFilter}
+          options={[
+            { value: 'ALL', label: 'Semua' },
+            { value: 'UPCOMING', label: 'Akan Datang' },
+            { value: 'PAST', label: 'Berlalu' }
+          ]}
+        />
 
         {filteredEvents.length === 0 ? (
-          <div className="p-6 rounded-2xl bg-zinc-950 border border-zinc-800 text-center text-xs text-zinc-500">
+          <div className="p-6 rounded-2xl bg-zinc-900 border border-zinc-800 text-center text-xs text-zinc-500">
             Belum ada event atau acara persekutuan yang dijadwalkan.
           </div>
         ) : (
-          <div className="grid grid-cols-1 xl:grid-cols-2 gap-6">
-            {filteredEvents.map((ev) => (
-              <div
-                key={ev.id}
-                className="rounded-3xl border border-zinc-800 overflow-hidden flex flex-col justify-between bg-zinc-950/70 shadow-md hover:border-zinc-700 transition-colors"
-              >
-                <div>
+          <div className="grid grid-cols-1 xl:grid-cols-2 gap-4">
+            {filteredEvents.map((ev) => {
+              const myAtt = ev.attendances?.find(
+                (a) => a.memberId === currentUser.id
+              );
+              const rsvpCount =
+                ev.attendances?.filter((a) => a.status === 'RSVP').length || 0;
+              const hadirCount =
+                ev.attendances?.filter((a) => a.status === 'HADIR').length || 0;
+
+              return (
+                <div
+                  key={ev.id}
+                  className="bg-zinc-900 rounded-3xl border border-zinc-800 overflow-hidden shadow-md flex flex-col"
+                >
                   <div
                     onClick={() => setPreviewPoster(ev)}
-                    className="relative h-52 bg-zinc-950 cursor-pointer group overflow-hidden"
+                    className="relative h-44 bg-zinc-950 cursor-pointer overflow-hidden"
                   >
                     <img
                       src={ev.posterUrl}
                       alt={ev.title}
-                      className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
+                      className="w-full h-full object-cover"
                     />
-                    <div className="absolute inset-0 bg-gradient-to-t from-zinc-950 via-transparent to-zinc-950/40" />
-                    <div className="absolute top-3 left-3 right-3 flex items-center justify-between gap-2">
-                      <span className="px-2.5 py-1 rounded-lg bg-zinc-950/85 border border-zinc-700 text-zinc-200 text-[10px] font-bold">
-                        Divisi {ev.divisionName}
+                    <div className="k-poster-overlay absolute inset-0 bg-gradient-to-t from-zinc-950 via-transparent to-zinc-950/40" />
+                    <div className="absolute top-3 left-3 right-3 flex items-center justify-between gap-2 k-keep-row">
+                      <span className="px-2.5 py-0.5 rounded-full bg-black/70 text-white k-keep-white text-[10px] font-bold">
+                        {ev.divisionName}
                       </span>
                       <EventStatusBadge event={ev} />
                     </div>
-                    <div className="absolute bottom-3 left-3.5 right-3.5 text-white">
-                      <h3 className="text-base font-extrabold leading-snug">
-                        {ev.title}
-                      </h3>
-                    </div>
+                    <h3 className="absolute bottom-3 left-3.5 right-3.5 text-base font-black text-white k-keep-white leading-snug">
+                      {ev.title}
+                    </h3>
                   </div>
 
-                  <div className="p-4 space-y-2.5 text-xs">
-                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 p-3 rounded-2xl bg-zinc-900 border border-zinc-800">
-                      <div className="flex items-center gap-2 font-bold text-zinc-200">
-                        <Calendar className="w-4 h-4 text-indigo-400 shrink-0" />
-                        <span>{formatDateID(ev.eventDate)}</span>
-                      </div>
-                      <div className="flex items-center gap-2 font-bold text-zinc-200">
-                        <Clock className="w-4 h-4 text-emerald-400 shrink-0" />
-                        <span>{ev.eventTime}</span>
-                      </div>
-                      <div className="sm:col-span-2 flex items-center gap-2 text-zinc-300 pt-1.5 border-t border-zinc-800">
-                        <MapPin className="w-4 h-4 text-rose-400 shrink-0" />
-                        <span>{ev.location}</span>
-                      </div>
+                  <div className="p-3.5 space-y-2.5 text-xs">
+                    <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-zinc-300 font-semibold">
+                      <span className="inline-flex items-center gap-1">
+                        <Calendar className="w-3.5 h-3.5 text-indigo-400" />
+                        {formatDateID(ev.eventDate)}
+                      </span>
+                      <span className="inline-flex items-center gap-1">
+                        <Clock className="w-3.5 h-3.5 text-emerald-400" />
+                        {ev.eventTime}
+                      </span>
+                      <span className="inline-flex items-center gap-1 text-zinc-400">
+                        <MapPin className="w-3.5 h-3.5 text-rose-400" />
+                        {ev.location}
+                      </span>
                     </div>
-                    {ev.description && (
-                      <p className="text-zinc-400 leading-relaxed">
-                        {ev.description}
-                      </p>
-                    )}
 
                     {ev.serviceRoster?.length > 0 && (
-                      <div className="p-3 rounded-2xl bg-indigo-950/25 border border-indigo-500/30 space-y-1.5">
-                        <span className="text-[10px] font-extrabold uppercase tracking-wider text-indigo-300 flex items-center gap-1">
-                          <Music className="w-3 h-3" /> Jadwal Pelayan Ibadah (
-                          {ev.serviceRoster.length})
-                        </span>
-                        <div className="flex flex-wrap gap-1.5">
-                          {ev.serviceRoster.map((srv) => (
-                            <span
-                              key={srv.id}
-                              className="px-2 py-0.5 rounded-lg bg-zinc-900 border border-zinc-700 text-[11px] text-zinc-200"
-                            >
-                              <strong className="text-amber-300">
-                                {srv.roleName}:
-                              </strong>{' '}
-                              {srv.memberName}
-                            </span>
-                          ))}
-                        </div>
+                      <div className="flex flex-wrap gap-1">
+                        {ev.serviceRoster.map((srv) => (
+                          <span
+                            key={srv.id}
+                            className="px-2 py-0.5 rounded-lg bg-zinc-950 border border-zinc-800 text-[10px]"
+                          >
+                            <strong className="text-amber-400">
+                              {srv.roleName}:
+                            </strong>{' '}
+                            {srv.memberName}
+                          </span>
+                        ))}
                       </div>
                     )}
 
-                    {(() => {
-                      const myAtt = ev.attendances?.find(
-                        (a) => a.memberId === currentUser.id
-                      );
-                      const rsvpCount =
-                        ev.attendances?.filter((a) => a.status === 'RSVP')
-                          .length || 0;
-                      const hadirCount =
-                        ev.attendances?.filter((a) => a.status === 'HADIR')
-                          .length || 0;
-
-                      return (
-                        <div className="p-3 rounded-2xl bg-zinc-900 border border-zinc-800 flex flex-wrap items-center justify-between gap-2">
-                          <div className="text-[11px] text-zinc-300">
-                            <span className="font-bold text-emerald-400">
-                              {hadirCount} Hadir
-                            </span>{' '}
-                            •{' '}
-                            <span className="font-bold text-indigo-300">
-                              {rsvpCount} Konfirmasi RSVP
-                            </span>
-                            {myAtt && (
-                              <span className="ml-2 px-2 py-0.5 rounded-full bg-emerald-500/20 text-emerald-300 text-[10px] font-extrabold">
-                                Status Anda: {myAtt.status}
-                              </span>
-                            )}
-                          </div>
-                          <div className="flex items-center gap-1.5">
-                            <button
-                              type="button"
-                              onClick={() => {
-                                manager.rsvpOrCheckInEvent(
-                                  currentUser.id,
-                                  ev.id,
-                                  'RSVP'
-                                );
-                                if (onToast)
-                                  onToast(
-                                    `Konfirmasi hadir (RSVP) untuk "${ev.title}" tercatat!`
-                                  );
-                              }}
-                              className={`px-2.5 py-1.5 rounded-xl text-[11px] font-bold transition-colors ${myAtt?.status === 'RSVP'
-                                  ? 'bg-indigo-600 text-white'
-                                  : 'bg-zinc-800 hover:bg-zinc-700 text-zinc-200'
-                                }`}
-                            >
-                              Konfirmasi RSVP
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() => {
-                                manager.rsvpOrCheckInEvent(
-                                  currentUser.id,
-                                  ev.id,
-                                  'HADIR'
-                                );
-                                if (onToast)
-                                  onToast(
-                                    `Check-In Kehadiran pada "${ev.title}" berhasil!`
-                                  );
-                              }}
-                              className={`px-2.5 py-1.5 rounded-xl text-[11px] font-extrabold inline-flex items-center gap-1 transition-colors ${myAtt?.status === 'HADIR'
-                                  ? 'bg-emerald-500 text-zinc-950'
-                                  : 'bg-emerald-500/20 hover:bg-emerald-500/30 text-emerald-300 border border-emerald-500/30'
-                                }`}
-                            >
-                              <UserCheck className="w-3.5 h-3.5" />
-                              Check-In Hadir
-                            </button>
-                          </div>
-                        </div>
-                      );
-                    })()}
-                  </div>
-                </div>
-
-                {/* Komentar Anggota */}
-                <div className="p-4 bg-zinc-900/80 border-t border-zinc-800 space-y-3">
-                  <div className="flex items-center justify-between text-xs">
-                    <span className="font-extrabold text-zinc-200 flex items-center gap-1.5">
-                      <MessageSquare className="w-3.5 h-3.5 text-indigo-400" />
-                      Komentar Anggota ({ev.comments.length})
-                    </span>
-                    <span className="text-[11px] text-zinc-500">
-                      Oleh: {ev.createdByName}
-                    </span>
-                  </div>
-
-                  {ev.comments.length > 0 && (
-                    <div className="space-y-2 max-h-36 overflow-y-auto pr-1">
-                      {ev.comments.map((c) => (
-                        <div
-                          key={c.id}
-                          className="p-2.5 rounded-xl bg-zinc-950 border border-zinc-800 text-xs"
-                        >
-                          <div className="flex items-center justify-between gap-1 mb-0.5">
-                            <span className="font-bold text-zinc-100">
-                              {c.memberName}{' '}
-                              <span className="text-[10px] font-semibold text-indigo-400">
-                                ({c.memberRoleLabel})
-                              </span>
-                            </span>
-                            <span className="text-[10px] text-zinc-500">
-                              {formatDateTimeID(c.createdAt)}
-                            </span>
-                          </div>
-                          <p className="text-zinc-300">{c.content}</p>
-                        </div>
-                      ))}
+                    <div className="flex items-center gap-2 k-keep-row">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          manager.rsvpOrCheckInEvent(
+                            currentUser.id,
+                            ev.id,
+                            'RSVP'
+                          );
+                          if (onToast) onToast(`RSVP "${ev.title}" tercatat!`);
+                        }}
+                        className={`k-touchable flex-1 py-2 rounded-xl text-[11px] font-bold ${
+                          myAtt?.status === 'RSVP'
+                            ? 'bg-indigo-600 text-white'
+                            : 'bg-zinc-800 text-zinc-200'
+                        }`}
+                      >
+                        RSVP ({rsvpCount})
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          manager.rsvpOrCheckInEvent(
+                            currentUser.id,
+                            ev.id,
+                            'HADIR'
+                          );
+                          if (onToast)
+                            onToast(`Check-In "${ev.title}" berhasil!`);
+                        }}
+                        className={`k-touchable flex-1 py-2 rounded-xl text-[11px] font-extrabold inline-flex items-center justify-center gap-1 ${
+                          myAtt?.status === 'HADIR'
+                            ? 'bg-emerald-500 text-zinc-950'
+                            : 'bg-emerald-500/20 text-emerald-400 border border-emerald-500/30'
+                        }`}
+                      >
+                        <UserCheck className="w-3.5 h-3.5" />
+                        Hadir ({hadirCount})
+                      </button>
                     </div>
-                  )}
 
-                  <form
-                    onSubmit={(e) => handleSendComment(e, ev.id)}
-                    className="flex gap-2"
-                  >
-                    <input
-                      type="text"
-                      value={commentInputs[ev.id] || ''}
-                      onChange={(e) =>
-                        setCommentInputs({
-                          ...commentInputs,
-                          [ev.id]: e.target.value
-                        })
-                      }
-                      placeholder={`Tulis komentar sebagai ${currentUser.fullName}...`}
-                      className="flex-1 px-3.5 py-2 rounded-xl bg-zinc-950 border border-zinc-700 text-zinc-100 placeholder-zinc-500 text-xs focus:outline-none focus:border-indigo-500"
-                    />
-                    <button
-                      type="submit"
-                      className="px-4 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-bold inline-flex items-center gap-1.5 shrink-0 transition-colors"
+                    {ev.comments.length > 0 && (
+                      <div className="space-y-1.5 pt-1 max-h-28 overflow-y-auto k-scroll-area">
+                        {ev.comments.map((c) => (
+                          <div
+                            key={c.id}
+                            className="p-2 rounded-xl bg-zinc-950 border border-zinc-800 text-[11px]"
+                          >
+                            <span className="font-bold">{c.memberName}: </span>
+                            <span className="text-zinc-300">{c.content}</span>
+                          </div>
+                        ))}
+                      </div>
+                    )}
+
+                    <form
+                      onSubmit={(e) => handleSendComment(e, ev.id)}
+                      className="flex gap-1.5 pt-1 k-keep-row"
                     >
-                      <Send className="w-3.5 h-3.5" />
-                      Kirim
-                    </button>
-                  </form>
+                      <input
+                        type="text"
+                        value={commentInputs[ev.id] || ''}
+                        onChange={(e) =>
+                          setCommentInputs({
+                            ...commentInputs,
+                            [ev.id]: e.target.value
+                          })
+                        }
+                        placeholder="Tulis komentar..."
+                        className="flex-1 min-w-0 px-3 py-2 rounded-full bg-zinc-950 border border-zinc-800 text-xs focus:outline-none focus:border-indigo-500"
+                      />
+                      <button
+                        type="submit"
+                        className="k-touchable w-9 h-9 rounded-full bg-indigo-600 text-white flex items-center justify-center shrink-0"
+                      >
+                        <Send className="w-3.5 h-3.5" />
+                      </button>
+                    </form>
+                  </div>
                 </div>
-              </div>
-            ))}
+              );
+            })}
           </div>
         )}
       </div>
 
-      {/* Modal Preview Poster */}
       {previewPoster && (
         <div
           onClick={() => setPreviewPoster(null)}
@@ -4964,26 +5686,24 @@ function OverviewDashboardView({
         >
           <div
             onClick={(e) => e.stopPropagation()}
-            className="bg-zinc-900 border border-zinc-700 rounded-3xl max-w-xl w-full overflow-hidden shadow-2xl"
+            className="bg-zinc-900 border border-zinc-700 rounded-3xl max-w-md w-full overflow-hidden shadow-2xl"
           >
             <img
               src={previewPoster.posterUrl}
               alt={previewPoster.title}
-              className="w-full max-h-96 object-contain bg-zinc-950"
+              className="w-full max-h-80 object-contain bg-zinc-950"
             />
-            <div className="p-5 flex items-center justify-between gap-4">
-              <div>
-                <h4 className="font-extrabold text-white">
-                  {previewPoster.title}
-                </h4>
-                <p className="text-xs text-zinc-400 mt-0.5">
+            <div className="p-4 flex items-center justify-between gap-3 k-keep-row">
+              <div className="min-w-0">
+                <h4 className="font-extrabold truncate">{previewPoster.title}</h4>
+                <p className="text-[11px] text-zinc-400 truncate">
                   {formatDateID(previewPoster.eventDate)} •{' '}
-                  {previewPoster.eventTime} • {previewPoster.location}
+                  {previewPoster.location}
                 </p>
               </div>
               <button
                 onClick={() => setPreviewPoster(null)}
-                className="px-4 py-2 rounded-xl bg-zinc-800 hover:bg-zinc-700 text-zinc-200 text-xs font-bold shrink-0"
+                className="k-touchable px-4 py-2 rounded-full bg-zinc-800 text-xs font-bold shrink-0"
               >
                 Tutup
               </button>
@@ -4992,88 +5712,43 @@ function OverviewDashboardView({
         </div>
       )}
 
-      {/* SECTION 2: RIWAYAT PERTEMUAN PEMURIDAN PERSONAL */}
-      <div className="bg-zinc-900/90 rounded-3xl border border-zinc-800 p-5 sm:p-6 shadow-lg space-y-4">
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-zinc-800 pb-4">
-          <div>
-            <span className="text-[11px] font-extrabold uppercase tracking-wider text-emerald-400 block">
-              Log Pemuridan Personal (Terfilter Khusus Akun Anda)
-            </span>
-            <h2 className="text-lg font-extrabold text-white">
-              Riwayat Pertemuan Pemuridan Saya ({myRelatedReports.length})
-            </h2>
-            <p className="text-xs text-zinc-400">
-              Hanya menampilkan laporan pemuridan yang berkaitan langsung dengan{' '}
-              <strong className="text-zinc-200">{currentUser.fullName}</strong>{' '}
-              (sebagai Murid yang hadir maupun sebagai Pemurid).
-            </p>
-          </div>
+      <div className="space-y-2">
+        <KonstaBlockTitle>
+          <span>Riwayat Pemuridan Saya ({myRelatedReports.length})</span>
           <button
+            type="button"
             onClick={() => onNavigate('reports')}
-            className="px-4 py-2 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-zinc-950 text-xs font-extrabold self-start transition-colors"
+            className="text-indigo-400 normal-case font-bold"
           >
-            Buka Modul Laporan Pemuridan
+            Lihat Semua
           </button>
-        </div>
-
+        </KonstaBlockTitle>
         {myRelatedReports.length === 0 ? (
-          <div className="p-6 rounded-2xl bg-zinc-950 border border-zinc-800 text-center text-xs text-zinc-500">
-            Belum ada laporan pertemuan pemuridan yang berkaitan dengan akun
-            Anda.
+          <div className="p-5 rounded-2xl bg-zinc-900 border border-zinc-800 text-center text-xs text-zinc-500">
+            Belum ada laporan pertemuan pemuridan.
           </div>
         ) : (
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-            {myRelatedReports.map((rep) => {
-              const isMyReportAsDiscipler = rep.disciplerId === currentUser.id;
-              const attendeeNames = rep.attendeeIds
-                .map((id) => manager.getMemberById(id)?.fullName)
-                .filter(Boolean);
-              return (
-                <div
-                  key={rep.id}
-                  className="p-4 rounded-2xl border border-zinc-800 bg-zinc-950/80 space-y-2.5 text-xs"
-                >
-                  <div className="flex items-center justify-between gap-2">
-                    <span
-                      className={`px-2.5 py-0.5 rounded-full font-extrabold text-[10px] border ${isMyReportAsDiscipler
-                          ? 'bg-amber-500/15 text-amber-300 border-amber-500/30'
-                          : 'bg-teal-500/15 text-teal-300 border-teal-500/30'
-                        }`}
-                    >
-                      {isMyReportAsDiscipler
-                        ? 'Anda sebagai Pemurid'
-                        : 'Anda Hadir sebagai Murid'}
-                    </span>
-                    <span className="font-bold text-zinc-400">
-                      {formatDateID(rep.meetingDate)}
-                    </span>
-                  </div>
-                  <div className="p-3 rounded-xl bg-zinc-900 border border-zinc-800">
-                    <span className="text-[10px] font-bold uppercase text-indigo-400 block">
-                      Materi: {rep.materialCategory}
-                    </span>
-                    <p className="font-extrabold text-white text-sm mt-0.5">
-                      {rep.bookChapterTitle}
-                    </p>
-                  </div>
-                  <p className="text-zinc-300">
-                    <strong className="text-zinc-400">Pemurid:</strong>{' '}
-                    {rep.disciplerName}
+          <div className="space-y-2">
+            {myRelatedReports.slice(0, 3).map((rep) => (
+              <div
+                key={rep.id}
+                onClick={() => onNavigate('reports')}
+                className="k-touchable cursor-pointer p-3.5 rounded-2xl bg-zinc-900 border border-zinc-800 flex items-center justify-between gap-3 text-xs k-keep-row"
+              >
+                <div className="min-w-0 space-y-0.5">
+                  <span className="text-[10px] font-bold text-indigo-400 block">
+                    {rep.materialCategory} • {formatDateID(rep.meetingDate)}
+                  </span>
+                  <p className="font-extrabold truncate">
+                    {rep.bookChapterTitle}
                   </p>
-                  <p className="text-zinc-300">
-                    <strong className="text-zinc-400">
-                      Anak Murid Hadir ({attendeeNames.length}):
-                    </strong>{' '}
-                    {attendeeNames.join(', ')}
+                  <p className="text-[11px] text-zinc-400 truncate">
+                    Pemurid: {rep.disciplerName}
                   </p>
-                  {rep.notes && (
-                    <p className="text-zinc-400 italic">
-                      &ldquo;{rep.notes}&rdquo;
-                    </p>
-                  )}
                 </div>
-              );
-            })}
+                <ChevronRight className="w-4 h-4 text-zinc-500 shrink-0" />
+              </div>
+            ))}
           </div>
         )}
       </div>
@@ -5081,9 +5756,6 @@ function OverviewDashboardView({
   );
 }
 
-/**
- * VIEW MODUL MANAJEMEN EVENT / ACARA
- */
 function EventManagementView({
   manager,
   currentUser,
@@ -5205,10 +5877,11 @@ function EventManagementView({
               {coordinators.map((c) => (
                 <div
                   key={c.id}
-                  className={`p-4 rounded-2xl border flex flex-col justify-between gap-3 ${c.hasEventAccess
+                  className={`p-4 rounded-2xl border flex flex-col justify-between gap-3 ${
+                    c.hasEventAccess
                       ? 'bg-emerald-950/30 border-emerald-500/40'
                       : 'bg-zinc-950 border-zinc-800'
-                    }`}
+                  }`}
                 >
                   <div>
                     <span className="text-[10px] font-mono font-bold text-indigo-400">
@@ -5232,10 +5905,11 @@ function EventManagementView({
                         );
                         onAccessChanged(res, !c.hasEventAccess);
                       }}
-                      className={`flex-1 py-2 px-3 rounded-xl text-xs font-extrabold transition-colors ${c.hasEventAccess
+                      className={`flex-1 py-2 px-3 rounded-xl text-xs font-extrabold transition-colors ${
+                        c.hasEventAccess
                           ? 'bg-rose-600 hover:bg-rose-500 text-white'
                           : 'bg-emerald-500 hover:bg-emerald-400 text-zinc-950'
-                        }`}
+                      }`}
                     >
                       {c.hasEventAccess ? 'Cabut Akses' : 'Beri Akses Acara'}
                     </button>
@@ -5657,9 +6331,6 @@ function EventManagementView({
   );
 }
 
-/**
- * VIEW MODUL LAPORAN PERTEMUAN PEMURIDAN
- */
 function DiscipleshipReportView({ manager, currentUser, onReportCreated }) {
   const approvedMembers = manager.getApprovedMembers();
   const directMentees = currentUser.getDirectMentees(approvedMembers);
@@ -5790,12 +6461,13 @@ function DiscipleshipReportView({ manager, currentUser, onReportCreated }) {
                     </span>
                   </div>
                   <span
-                    className={`px-2.5 py-1 rounded-full text-[10px] font-black ${health.level === 'GREEN'
+                    className={`px-2.5 py-1 rounded-full text-[10px] font-black ${
+                      health.level === 'GREEN'
                         ? 'bg-emerald-500 text-zinc-950'
                         : health.level === 'YELLOW'
                           ? 'bg-amber-400 text-zinc-950'
                           : 'bg-rose-500 text-white'
-                      }`}
+                    }`}
                   >
                     {health.level === 'GREEN'
                       ? 'AKTIF'
@@ -5862,10 +6534,11 @@ function DiscipleshipReportView({ manager, currentUser, onReportCreated }) {
                       onClick={() =>
                         setForm({ ...form, materialCategory: opt })
                       }
-                      className={`py-2 px-2 rounded-xl text-xs font-extrabold border transition-colors ${form.materialCategory === opt
+                      className={`py-2 px-2 rounded-xl text-xs font-extrabold border transition-colors ${
+                        form.materialCategory === opt
                           ? 'bg-indigo-600 text-white border-indigo-500'
                           : 'bg-zinc-950 text-zinc-300 border-zinc-800 hover:bg-zinc-800'
-                        }`}
+                      }`}
                     >
                       {opt}
                     </button>
@@ -5905,10 +6578,11 @@ function DiscipleshipReportView({ manager, currentUser, onReportCreated }) {
                       <label
                         key={mentee.id}
                         onClick={() => toggleAttendee(mentee.id)}
-                        className={`p-3 rounded-2xl border flex items-center justify-between cursor-pointer text-xs transition-colors ${checked
+                        className={`p-3 rounded-2xl border flex items-center justify-between cursor-pointer text-xs transition-colors ${
+                          checked
                             ? 'bg-emerald-950/40 border-emerald-500/50 text-emerald-200 font-bold'
                             : 'bg-zinc-950 border-zinc-800 text-zinc-400'
-                          }`}
+                        }`}
                       >
                         <div>
                           <p className="text-zinc-100">{mentee.fullName}</p>
@@ -5919,7 +6593,7 @@ function DiscipleshipReportView({ manager, currentUser, onReportCreated }) {
                         <input
                           type="checkbox"
                           checked={checked}
-                          onChange={() => { }}
+                          onChange={() => {}}
                           className="w-4 h-4 accent-emerald-500"
                         />
                       </label>
@@ -5998,9 +6672,6 @@ function DiscipleshipReportView({ manager, currentUser, onReportCreated }) {
   );
 }
 
-/**
- * VIEW POHON PEMURIDAN PRIBADI
- */
 function DiscipleshipTreeView({ manager, currentUser }) {
   const treeData = manager.getPersonalDiscipleshipTree(currentUser.id);
   if (!treeData) return null;
@@ -6097,9 +6768,6 @@ function DiscipleshipTreeView({ manager, currentUser }) {
   );
 }
 
-/**
- * VIEW UBAH DATA PRIBADI MANDIRI & PENGAJUAN UBAH PEMBIMBING
- */
 function SelfProfileAndMentorView({
   manager,
   currentUser,
@@ -6348,9 +7016,6 @@ function SelfProfileAndMentorView({
   );
 }
 
-/**
- * VIEW DIREKTORI ANGGOTA, PENGURUS, AKSES SEKRETARIS, UBAH PEMBIMBING & HAPUS ANGGOTA (KHUSUS LEADER)
- */
 function MemberDirectoryView({
   manager,
   currentUser,
@@ -6498,10 +7163,11 @@ function MemberDirectoryView({
               <div
                 key={m.id}
                 onClick={() => setSelectedMemberId(m.id)}
-                className={`p-4 rounded-2xl border cursor-pointer transition-all space-y-2.5 ${isSelected
+                className={`p-4 rounded-2xl border cursor-pointer transition-all space-y-2.5 ${
+                  isSelected
                     ? 'bg-zinc-900 border-indigo-500 shadow-lg shadow-indigo-500/10'
                     : 'bg-zinc-900/70 border-zinc-800 hover:border-zinc-700'
-                  }`}
+                }`}
               >
                 <div className="flex items-start justify-between gap-2">
                   <div>
@@ -6684,33 +7350,33 @@ function MemberDirectoryView({
                   {(selectedMember.committeeRole ===
                     COMMITTEE_ROLES.KOORD_DIVISI ||
                     selectedMember.committeeRole ===
-                    COMMITTEE_ROLES.ANGGOTA_DIVISI) && (
-                      <select
-                        value={selectedMember.divisionName}
-                        onChange={(e) => {
-                          manager.assignCommitteeRole(
-                            currentUser.id,
-                            selectedMember.id,
-                            selectedMember.committeeRole,
-                            e.target.value
-                          );
-                          onToast(`Divisi ${selectedMember.fullName} diperbarui.`);
-                        }}
-                        className={inputClass}
-                      >
-                        {divisions.length === 0 ? (
-                          <option value="">
-                            Belum ada divisi (Buat di Manajemen Divisi)
+                      COMMITTEE_ROLES.ANGGOTA_DIVISI) && (
+                    <select
+                      value={selectedMember.divisionName}
+                      onChange={(e) => {
+                        manager.assignCommitteeRole(
+                          currentUser.id,
+                          selectedMember.id,
+                          selectedMember.committeeRole,
+                          e.target.value
+                        );
+                        onToast(`Divisi ${selectedMember.fullName} diperbarui.`);
+                      }}
+                      className={inputClass}
+                    >
+                      {divisions.length === 0 ? (
+                        <option value="">
+                          Belum ada divisi (Buat di Manajemen Divisi)
+                        </option>
+                      ) : (
+                        divisions.map((d) => (
+                          <option key={d.id} value={d.name}>
+                            Divisi {d.name}
                           </option>
-                        ) : (
-                          divisions.map((d) => (
-                            <option key={d.id} value={d.name}>
-                              Divisi {d.name}
-                            </option>
-                          ))
-                        )}
-                      </select>
-                    )}
+                        ))
+                      )}
+                    </select>
+                  )}
                 </div>
               </div>
             )}
@@ -6816,9 +7482,6 @@ function MemberDirectoryView({
   );
 }
 
-/**
- * VIEW DINDING POKOK DOA & KESAKSIAN
- */
 function PrayerWallView({ manager, currentUser, onToast }) {
   const visiblePrayers = manager.getVisiblePrayerRequestsForUser(
     currentUser.id
@@ -6937,10 +7600,11 @@ function PrayerWallView({ manager, currentUser, onToast }) {
               return (
                 <div
                   key={p.id}
-                  className={`p-5 rounded-3xl border space-y-3 text-xs ${p.isAnswered
+                  className={`p-5 rounded-3xl border space-y-3 text-xs ${
+                    p.isAnswered
                       ? 'bg-emerald-950/20 border-emerald-500/40'
                       : 'bg-zinc-900 border-zinc-800'
-                    }`}
+                  }`}
                 >
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <div className="flex items-center gap-2">
@@ -6982,10 +7646,11 @@ function PrayerWallView({ manager, currentUser, onToast }) {
                       onClick={() =>
                         manager.togglePrayerSupport(currentUser.id, p.id)
                       }
-                      className={`px-3.5 py-2 rounded-xl font-extrabold inline-flex items-center gap-1.5 transition-colors ${supported
+                      className={`px-3.5 py-2 rounded-xl font-extrabold inline-flex items-center gap-1.5 transition-colors ${
+                        supported
                           ? 'bg-rose-600 text-white'
                           : 'bg-zinc-800 hover:bg-zinc-700 text-zinc-200'
-                        }`}
+                      }`}
                     >
                       <span>
                         🙏 Saya Ikut Mendoakan ({p.supporterIds.length})
@@ -7035,9 +7700,6 @@ function PrayerWallView({ manager, currentUser, onToast }) {
   );
 }
 
-/**
- * VIEW MODUL KAS & PERSEMBAHAN
- */
 function FinanceManagementView({
   manager,
   currentUser,
@@ -7060,8 +7722,8 @@ function FinanceManagementView({
   });
   const [selectedTreasurerId, setSelectedTreasurerId] = useState(
     currentTreasurer?.id ||
-    approvedMembers.find((m) => !m.isLeader())?.id ||
-    ''
+      approvedMembers.find((m) => !m.isLeader())?.id ||
+      ''
   );
 
   const inputClass =
@@ -7193,10 +7855,11 @@ function FinanceManagementView({
                 onClick={() =>
                   setForm({ ...form, type: FINANCE_TYPES.INCOME })
                 }
-                className={`py-2.5 rounded-xl font-extrabold border ${form.type === FINANCE_TYPES.INCOME
+                className={`py-2.5 rounded-xl font-extrabold border ${
+                  form.type === FINANCE_TYPES.INCOME
                     ? 'bg-emerald-500 text-zinc-950 border-emerald-400'
                     : 'bg-zinc-950 text-zinc-400 border-zinc-800'
-                  }`}
+                }`}
               >
                 + Pemasukan
               </button>
@@ -7205,10 +7868,11 @@ function FinanceManagementView({
                 onClick={() =>
                   setForm({ ...form, type: FINANCE_TYPES.EXPENSE })
                 }
-                className={`py-2.5 rounded-xl font-extrabold border ${form.type === FINANCE_TYPES.EXPENSE
+                className={`py-2.5 rounded-xl font-extrabold border ${
+                  form.type === FINANCE_TYPES.EXPENSE
                     ? 'bg-rose-600 text-white border-rose-500'
                     : 'bg-zinc-950 text-zinc-400 border-zinc-800'
-                  }`}
+                }`}
               >
                 - Pengeluaran
               </button>
@@ -7299,8 +7963,9 @@ function FinanceManagementView({
         )}
 
         <div
-          className={`${canManage ? 'lg:col-span-7' : 'lg:col-span-12'
-            } bg-zinc-900 rounded-3xl border border-zinc-800 p-6 space-y-3 text-xs`}
+          className={`${
+            canManage ? 'lg:col-span-7' : 'lg:col-span-12'
+          } bg-zinc-900 rounded-3xl border border-zinc-800 p-6 space-y-3 text-xs`}
         >
           <h2 className="text-base font-extrabold text-white">
             Buku Kas & Riwayat Transaksi ({summary.transactions.length})
@@ -7319,10 +7984,11 @@ function FinanceManagementView({
                     <div className="space-y-0.5">
                       <div className="flex items-center gap-2">
                         <span
-                          className={`px-2 py-0.5 rounded-md text-[10px] font-extrabold ${isIncome
+                          className={`px-2 py-0.5 rounded-md text-[10px] font-extrabold ${
+                            isIncome
                               ? 'bg-emerald-500/20 text-emerald-300'
                               : 'bg-rose-500/20 text-rose-300'
-                            }`}
+                          }`}
                         >
                           {t.type}
                         </span>
@@ -7339,8 +8005,9 @@ function FinanceManagementView({
                     </div>
                     <div className="flex items-center gap-2 shrink-0">
                       <span
-                        className={`text-sm font-black ${isIncome ? 'text-emerald-400' : 'text-rose-400'
-                          }`}
+                        className={`text-sm font-black ${
+                          isIncome ? 'text-emerald-400' : 'text-rose-400'
+                        }`}
                       >
                         {isIncome ? '+' : '-'} {formatRupiah(t.amount)}
                       </span>
@@ -7370,9 +8037,6 @@ function FinanceManagementView({
   );
 }
 
-/**
- * VIEW MANAJEMEN DIVISI
- */
 function DivisionManagementView({ manager, currentUser, onSaved }) {
   const divisions = manager.getAllDivisions();
   const [form, setForm] = useState({ code: '', name: '', description: '' });
@@ -7592,9 +8256,6 @@ function DivisionManagementView({ manager, currentUser, onSaved }) {
   );
 }
 
-/**
- * VIEW PUSAT VALIDASI
- */
 function ValidationQueueView({ manager, currentUser, onValidated }) {
   const pendingMembers = manager.getPendingMembers();
   const pendingMentorReqs = manager.getPendingMentorChangeRequests();
@@ -7753,9 +8414,6 @@ function ValidationQueueView({ manager, currentUser, onValidated }) {
   );
 }
 
-/**
- * VIEW PUSAT NOTIFIKASI, EMAIL & PENGATURAN PUSH NOTIFICATION HP (ANDROID / iOS PWA)
- */
 function NotificationCenterView({ manager, currentUser, onToast }) {
   const userNotifs = manager.getNotificationsForUser(currentUser.id);
   const unreadNotifs = manager.getUnreadNotificationsForUser(currentUser.id);
@@ -7798,7 +8456,6 @@ function NotificationCenterView({ manager, currentUser, onToast }) {
 
   return (
     <div className="space-y-6">
-      {/* PANEL AKTIVASI WEB PUSH NOTIFICATION UNTUK BROWSER HP ANDROID & iOS */}
       <div className="bg-gradient-to-br from-zinc-900 via-indigo-950/35 to-zinc-900 rounded-3xl border border-indigo-500/35 p-6 shadow-xl space-y-4">
         <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4 border-b border-zinc-800 pb-4">
           <div className="flex items-start gap-3.5">
@@ -7811,12 +8468,13 @@ function NotificationCenterView({ manager, currentUser, onToast }) {
                   Mobile & Desktop Web Push Notification
                 </span>
                 <span
-                  className={`px-2.5 py-0.5 rounded-full text-[10px] font-extrabold ${pushStatus.permission === 'granted'
+                  className={`px-2.5 py-0.5 rounded-full text-[10px] font-extrabold ${
+                    pushStatus.permission === 'granted'
                       ? 'bg-emerald-500 text-zinc-950'
                       : pushStatus.permission === 'denied'
                         ? 'bg-rose-500 text-white'
                         : 'bg-amber-400 text-zinc-950'
-                    }`}
+                  }`}
                 >
                   {pushStatus.permission === 'granted'
                     ? 'AKTIF DI PERANGKAT INI'
@@ -7872,7 +8530,6 @@ function NotificationCenterView({ manager, currentUser, onToast }) {
           </div>
         </div>
 
-        {/* Panduan Langkah Khusus iPhone (iOS) vs Android */}
         <div className="grid grid-cols-1 md:grid-cols-2 gap-3 text-xs">
           <div className="p-3.5 rounded-2xl bg-zinc-950/90 border border-zinc-800 space-y-1">
             <span className="font-extrabold text-emerald-400 flex items-center gap-1.5">
@@ -7887,10 +8544,11 @@ function NotificationCenterView({ manager, currentUser, onToast }) {
             </p>
           </div>
           <div
-            className={`p-3.5 rounded-2xl border space-y-1 ${pushStatus.needsIOSHomeScreen
+            className={`p-3.5 rounded-2xl border space-y-1 ${
+              pushStatus.needsIOSHomeScreen
                 ? 'bg-amber-500/15 border-amber-400 text-amber-100'
                 : 'bg-zinc-950/90 border-zinc-800 text-zinc-300'
-              }`}
+            }`}
           >
             <span className="font-extrabold text-amber-300 flex items-center gap-1.5">
               <Share className="w-3.5 h-3.5" />
@@ -7909,7 +8567,6 @@ function NotificationCenterView({ manager, currentUser, onToast }) {
           </div>
         </div>
 
-        {/* Drawer Konfigurasi File PWA (manifest.json, sw.js & FCM VAPID Key) khusus Leader */}
         {currentUser.isLeader() && showPwaSetup && (
           <div className="p-4 rounded-2xl bg-zinc-950 border border-zinc-800 space-y-4 text-xs">
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
@@ -7981,7 +8638,6 @@ function NotificationCenterView({ manager, currentUser, onToast }) {
         )}
       </div>
 
-      {/* KOTAK MASUK NOTIFIKASI AKUN & SALINAN EMAIL */}
       <div className="bg-zinc-900 rounded-3xl border border-zinc-800 p-6 space-y-4">
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-zinc-800 pb-4">
           <div>
@@ -8029,10 +8685,11 @@ function NotificationCenterView({ manager, currentUser, onToast }) {
                       manager.markNotificationAsRead(currentUser.id, n.id);
                     }
                   }}
-                  className={`p-4 rounded-2xl border cursor-pointer transition-all space-y-2 text-xs ${!n.isRead
+                  className={`p-4 rounded-2xl border cursor-pointer transition-all space-y-2 text-xs ${
+                    !n.isRead
                       ? 'border-amber-500/50 bg-indigo-950/25 hover:bg-indigo-950/40 shadow-md'
                       : 'border-zinc-800 bg-zinc-950/70 hover:border-zinc-700'
-                    }`}
+                  }`}
                 >
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <div className="flex items-center gap-2">
@@ -8046,8 +8703,9 @@ function NotificationCenterView({ manager, currentUser, onToast }) {
                         </span>
                       )}
                       <span
-                        className={`font-extrabold ${!n.isRead ? 'text-amber-300' : 'text-indigo-400'
-                          }`}
+                        className={`font-extrabold ${
+                          !n.isRead ? 'text-amber-300' : 'text-indigo-400'
+                        }`}
                       >
                         {n.subject}
                       </span>
@@ -8072,9 +8730,6 @@ function NotificationCenterView({ manager, currentUser, onToast }) {
   );
 }
 
-/**
- * VIEW DATABASE CLOUD & KEAMANAN BACKEND API
- */
 function DatabaseAndJwtSecurityView({ manager, currentUser, onToast }) {
   const session = manager.authService.activeSession;
   const [copiedKey, setCopiedKey] = useState('');
@@ -8082,12 +8737,25 @@ function DatabaseAndJwtSecurityView({ manager, currentUser, onToast }) {
   const [showBackendCode, setShowBackendCode] = useState(false);
   const [firebaseJsonInput, setFirebaseJsonInput] = useState(() => {
     try {
+      if (isValidFirebaseConfig(DEFAULT_FIREBASE_CONFIG)) {
+        return JSON.stringify(DEFAULT_FIREBASE_CONFIG, null, 2);
+      }
       return localStorage.getItem(LOCAL_STORAGE_FIREBASE_CFG_KEY) || '';
     } catch {
       return '';
     }
   });
-  const isUsingRealCloud = Boolean(db);
+
+  const storageInfo = manager.getStorageStatusInfo();
+  const isCloudConnected = manager.storageMode === 'CLOUD_CONNECTED';
+
+  const sourceLabelMap = {
+    GLOBAL_ENV: 'Global Environment (__firebase_config)',
+    HARDCODED_CODE: 'Tertanam Permanen di src/App.jsx (Semua Perangkat)',
+    LOCAL_STORAGE_UI:
+      'Hanya Local Storage Browser Ini (Belum Tertanam di src/App.jsx!)',
+    NONE: 'Belum Dikonfigurasi (Mode Local Storage)'
+  };
 
   const handleDownloadDatabaseJson = () => {
     const dataStr = JSON.stringify(manager.serializeForCloud(), null, 2);
@@ -8133,14 +8801,14 @@ function DatabaseAndJwtSecurityView({ manager, currentUser, onToast }) {
       if (!firebaseJsonInput.trim()) {
         localStorage.removeItem(LOCAL_STORAGE_FIREBASE_CFG_KEY);
         onToast(
-          'Konfigurasi Firebase dihapus. Silakan refresh halaman untuk kembali ke Local Storage.'
+          'Konfigurasi Firebase lokal dihapus. Silakan refresh halaman.'
         );
         return;
       }
-      const parsed = JSON.parse(firebaseJsonInput);
-      if (!parsed.apiKey || !parsed.projectId) {
+      const parsed = parseFirebaseConfigInput(firebaseJsonInput);
+      if (!isValidFirebaseConfig(parsed)) {
         throw new Error(
-          'JSON harus memiliki minimal "apiKey" dan "projectId" dari Firebase Console.'
+          'Konfigurasi harus memiliki minimal "apiKey" dan "projectId" dari Firebase Console.'
         );
       }
       localStorage.setItem(
@@ -8148,11 +8816,32 @@ function DatabaseAndJwtSecurityView({ manager, currentUser, onToast }) {
         JSON.stringify(parsed, null, 2)
       );
       onToast(
-        'Konfigurasi Cloud Firebase tersimpan! Memuat ulang halaman untuk sinkronisasi Cloud...'
+        'Konfigurasi Cloud Firebase tersimpan di browser ini! Memuat ulang untuk sinkronisasi...'
       );
       setTimeout(() => window.location.reload(), 1200);
     } catch (err) {
-      onToast(`Format JSON Firebase tidak valid: ${err.message}`);
+      onToast(`Format firebaseConfig tidak valid: ${err.message}`);
+    }
+  };
+
+  const handleCopyHardcodedSnippet = () => {
+    try {
+      const parsed = parseFirebaseConfigInput(firebaseJsonInput);
+      if (!isValidFirebaseConfig(parsed)) {
+        onToast('Isi apiKey dan projectId yang valid terlebih dahulu.');
+        return;
+      }
+      const snippet = `const DEFAULT_FIREBASE_CONFIG = ${JSON.stringify(
+        parsed,
+        null,
+        2
+      )};`;
+      copyText('firebase_snippet', snippet);
+      onToast(
+        'Snippet DEFAULT_FIREBASE_CONFIG disalin! Tempelkan di bagian atas src/App.jsx lalu git push.'
+      );
+    } catch (err) {
+      onToast(`Format tidak valid: ${err.message}`);
     }
   };
 
@@ -8237,14 +8926,19 @@ app.post('/api/v1/auth/login', async (req, res) => {
         <div className="space-y-1">
           <div className="flex flex-wrap items-center gap-2">
             <span
-              className={`px-2.5 py-0.5 rounded-full text-[11px] font-extrabold ${isUsingRealCloud
+              className={`px-2.5 py-0.5 rounded-full text-[11px] font-extrabold ${
+                isCloudConnected
                   ? 'bg-emerald-500 text-zinc-950'
-                  : 'bg-amber-400 text-zinc-950'
-                }`}
+                  : manager.storageMode === 'CLOUD_ERROR'
+                    ? 'bg-rose-500 text-white'
+                    : 'bg-amber-400 text-zinc-950'
+              }`}
             >
-              {isUsingRealCloud
-                ? 'GOOGLE FIRESTORE CLOUD ACTIVE'
-                : `LOCAL BROWSER DB (${window.location.origin})`}
+              {isCloudConnected
+                ? `FIRESTORE CLOUD AKTIF (${firebaseProjectId})`
+                : manager.storageMode === 'CLOUD_ERROR'
+                  ? 'ERROR KONEKSI FIRESTORE'
+                  : `LOCAL BROWSER DB (${window.location.origin})`}
             </span>
             <span className="px-2.5 py-0.5 rounded-full text-[11px] font-extrabold bg-indigo-500/20 text-indigo-300 border border-indigo-500/40">
               RFC 7519 • HS256 BEARER JWT
@@ -8254,9 +8948,15 @@ app.post('/api/v1/auth/login', async (req, res) => {
             Cloud Database Real-Time & Keamanan Backend JWT
           </h1>
           <p className="text-xs text-zinc-400">
-            {isUsingRealCloud
-              ? 'Terhubung ke Google Cloud Firestore. Data tersimpan permanen lintas perangkat dan port.'
-              : `Mode Lokal Aktif: Data tersimpan otomatis di browser pada port ${window.location.origin}. Pastikan port Vite tetap sama atau hubungkan Firebase Cloud di bawah.`}
+            Status: <strong className="text-white">{storageInfo.label}</strong>{' '}
+            • Sumber Config:{' '}
+            <strong className="text-amber-300">
+              {sourceLabelMap[firebaseConfigSource] || firebaseConfigSource}
+            </strong>
+          </p>
+          <p className="text-[11px] font-mono text-zinc-500 break-all">
+            Path Firestore: artifacts/{appId}/public/data/koinonia_database/
+            {CLOUD_DOC_ID}
           </p>
         </div>
         <div className="flex flex-wrap gap-2">
@@ -8323,6 +9023,40 @@ app.post('/api/v1/auth/login', async (req, res) => {
         </div>
       </div>
 
+      {/* Peringatan tegas jika masih Local Storage atau config belum tertanam di kode */}
+      {(firebaseConfigSource === 'NONE' ||
+        firebaseConfigSource === 'LOCAL_STORAGE_UI') && (
+        <div className="p-4 rounded-2xl bg-amber-500/15 border border-amber-500/40 text-amber-200 text-xs space-y-1">
+          <p className="font-extrabold flex items-center gap-1.5">
+            <AlertCircle className="w-4 h-4 shrink-0" />
+            {firebaseConfigSource === 'NONE'
+              ? 'Aplikasi Saat Ini Masih Menggunakan Local Storage!'
+              : 'Konfigurasi Firebase Hanya Tersimpan di Local Storage Browser Ini!'}
+          </p>
+          <p className="text-zinc-300 leading-relaxed">
+            {firebaseConfigSource === 'NONE'
+              ? 'Tempelkan firebaseConfig dari Firebase Console di kotak bawah, lalu klik "Salin Snippet DEFAULT_FIREBASE_CONFIG" dan tempelkan ke bagian atas file src/App.jsx sebelum git push ke Vercel.'
+              : 'Perangkat lain (HP Android, iPhone, browser Incognito, atau anggota lain di Vercel) akan TETAP masuk ke Local Storage jika DEFAULT_FIREBASE_CONFIG belum ditanam langsung di dalam src/App.jsx. Gunakan tombol "Salin Snippet DEFAULT_FIREBASE_CONFIG" di bawah.'}
+          </p>
+        </div>
+      )}
+
+      {manager.storageMode === 'CLOUD_ERROR' && (
+        <div className="p-4 rounded-2xl bg-rose-500/15 border border-rose-500/40 text-rose-300 text-xs space-y-1">
+          <p className="font-extrabold">
+            Koneksi Firebase Firestore / Auth Gagal: {manager.cloudError}
+          </p>
+          <p className="text-zinc-300">
+            Pastikan <strong>Sign-in method Anonymous</strong> aktif, domain{' '}
+            <code>{window.location.hostname}</code> ada di{' '}
+            <strong>Authentication → Settings → Authorized domains</strong>, dan{' '}
+            <strong>Firestore Rules</strong> mengizinkan baca/tulis pada path{' '}
+            <code>artifacts/{appId}/public/data/koinonia_database/{CLOUD_DOC_ID}</code>
+            .
+          </p>
+        </div>
+      )}
+
       <form
         onSubmit={handleSaveFirebaseConfig}
         className="bg-zinc-900 rounded-3xl border border-indigo-500/30 p-6 space-y-3 text-xs"
@@ -8333,38 +9067,57 @@ app.post('/api/v1/auth/login', async (req, res) => {
               Koneksi Database Cloud Gratis (Google Firebase Firestore)
             </span>
             <h2 className="text-sm font-extrabold text-white">
-              Hubungkan ke Cloud Database Agar Data Tidak Terpengaruh Port{' '}
-              <code>localhost</code>
+              Tempelkan <code>firebaseConfig</code> (JSON atau Snippet JS
+              Langsung dari Firebase Console)
             </h2>
             <p className="text-zinc-400 mt-0.5">
-              Tempelkan objek JSON <code>firebaseConfig</code> dari{' '}
-              <strong>console.firebase.google.com</strong> (Project Settings
-              &rarr; Web App) di bawah ini jika ingin menyimpan data langsung di
-              Cloud.
+              Klik <strong>Salin Snippet DEFAULT_FIREBASE_CONFIG</strong> agar
+              dapat langsung ditanam permanen di <code>src/App.jsx</code> (baris
+              atas file) supaya <strong>semua perangkat & Vercel</strong>{' '}
+              otomatis terhubung ke Cloud.
             </p>
           </div>
-          <button
-            type="submit"
-            className="px-4 py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white font-extrabold shrink-0 self-start"
-          >
-            Simpan & Hubungkan Cloud DB
-          </button>
         </div>
         <textarea
-          rows={4}
+          rows={5}
           value={firebaseJsonInput}
           onChange={(e) => setFirebaseJsonInput(e.target.value)}
-          placeholder={`{\n  "apiKey": "AIzaSy...",\n  "authDomain": "yehezkielhub.firebaseapp.com",\n  "projectId": "yehezkielhub",\n  "storageBucket": "yehezkielhub.appspot.com",\n  "messagingSenderId": "...",\n  "appId": "..."\n}`}
+          placeholder={`{\n  "apiKey": "AIzaSy...",\n  "authDomain": "yehezkielhub.firebaseapp.com",\n  "projectId": "yehezkielhub",\n  "storageBucket": "yehezkielhub.firebasestorage.app",\n  "messagingSenderId": "...",\n  "appId": "..."\n}`}
           className="w-full p-3.5 rounded-2xl bg-zinc-950 border border-zinc-800 text-emerald-300 font-mono text-[11px] focus:outline-none focus:border-indigo-500"
         />
+        <div className="flex flex-wrap gap-2">
+          <button
+            type="submit"
+            className="px-4 py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white font-extrabold"
+          >
+            Tes & Simpan di Browser Ini
+          </button>
+          <button
+            type="button"
+            onClick={handleCopyHardcodedSnippet}
+            className="px-4 py-2.5 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-zinc-950 font-extrabold inline-flex items-center gap-1.5"
+          >
+            {copiedKey === 'firebase_snippet' ? (
+              <Check className="w-3.5 h-3.5" />
+            ) : (
+              <Copy className="w-3.5 h-3.5" />
+            )}
+            <span>
+              {copiedKey === 'firebase_snippet'
+                ? 'Snippet Tersalin!'
+                : 'Salin Snippet DEFAULT_FIREBASE_CONFIG'}
+            </span>
+          </button>
+        </div>
       </form>
 
       {testAlert && (
         <div
-          className={`p-4 rounded-2xl border text-xs font-bold flex items-center justify-between ${testAlert.ok
+          className={`p-4 rounded-2xl border text-xs font-bold flex items-center justify-between ${
+            testAlert.ok
               ? 'bg-emerald-500/15 border-emerald-500/30 text-emerald-300'
               : 'bg-rose-500/15 border-rose-500/30 text-rose-300'
-            }`}
+          }`}
         >
           <span>{testAlert.message}</span>
           <button
@@ -8426,8 +9179,12 @@ app.post('/api/v1/auth/login', async (req, res) => {
             <p className="text-xl font-extrabold text-indigo-400 mt-1">
               {item.count} Baris
             </p>
-            <span className="text-[10px] text-emerald-400 font-semibold">
-              Tersinkronisasi DB
+            <span
+              className={`text-[10px] font-semibold ${
+                isCloudConnected ? 'text-emerald-400' : 'text-amber-400'
+              }`}
+            >
+              {isCloudConnected ? 'Cloud Firestore' : 'Local Storage'}
             </span>
           </div>
         ))}
@@ -8517,10 +9274,11 @@ app.post('/api/v1/auth/login', async (req, res) => {
                         {log.endpoint}
                       </span>
                       <span
-                        className={`px-2 py-0.5 rounded-full text-[10px] font-extrabold ${isOk
+                        className={`px-2 py-0.5 rounded-full text-[10px] font-extrabold ${
+                          isOk
                             ? 'bg-emerald-500/20 text-emerald-300'
                             : 'bg-rose-500/20 text-rose-300'
-                          }`}
+                        }`}
                       >
                         {log.statusCode}
                       </span>
@@ -8550,24 +9308,29 @@ app.post('/api/v1/auth/login', async (req, res) => {
 // 7. MAIN APPLICATION COMPONENT (APP)
 // ============================================================================
 
-export default function App() {
+function YehezkielHubShell() {
+  const {
+    theme,
+    setTheme,
+    mode,
+    setMode,
+    deviceMode,
+    setDeviceMode,
+    isIos,
+    isDark
+  } = useKonstaTheme();
   const [manager] = useState(() => createInitialSystem());
   const [, setTick] = useState(0);
   const [user, setUser] = useState(null);
   const [activeMenu, setActiveMenu] = useState('dashboard');
-  const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
-  const [mobileSidebarOpen, setMobileSidebarOpen] = useState(false);
+  const [menuSheetOpen, setMenuSheetOpen] = useState(false);
   const [toast, setToast] = useState(null);
   const [modalData, setModalData] = useState(null);
 
   useEffect(() => {
-    document.documentElement.classList.add('dark');
     document.title = 'YehezkielHub — Yehezkiel Ministry 1997';
-
-    // Daftarkan Service Worker jika tersedia di production build
     manager.pushService.registerServiceWorkerIfAvailable();
 
-    // Sisipkan manifest link otomatis
     if (!document.querySelector("link[rel='manifest']")) {
       const manifestLink = document.createElement('link');
       manifestLink.rel = 'manifest';
@@ -8606,12 +9369,10 @@ export default function App() {
         html, body, #root {
           width: 100% !important;
           max-width: 100% !important;
-          min-height: 100vh !important;
+          min-height: 100dvh !important;
           margin: 0 !important;
           padding: 0 !important;
           display: block !important;
-          background-color: #09090b !important;
-          color: #f4f4f5 !important;
           text-align: left !important;
         }
       `;
@@ -8630,16 +9391,14 @@ export default function App() {
   }, [manager]);
 
   useEffect(() => {
-    if (!auth) {
-      try {
-        const savedLocal = localStorage.getItem(LOCAL_STORAGE_DB_KEY);
-        if (savedLocal) {
-          manager.hydrateFromCloud(JSON.parse(savedLocal));
-        }
-      } catch (e) {
-        console.error('Gagal memuat database lokal:', e);
-      }
-      manager.isCloudConnected = true;
+    if (!auth || !db) {
+      manager.isCloudConnected = false;
+      manager.storageMode = 'LOCAL_ONLY';
+      manager.cloudError =
+        firebaseInitError ||
+        (firebaseConfigSource === 'NONE'
+          ? 'DEFAULT_FIREBASE_CONFIG di src/App.jsx masih kosong.'
+          : '');
       manager.setCloudPersistenceHandler((serializedState) => {
         try {
           localStorage.setItem(
@@ -8650,14 +9409,29 @@ export default function App() {
           console.error('Gagal menyimpan ke localStorage:', e);
         }
       });
+      manager.notify(false);
       return;
     }
 
+    manager.storageMode = 'CLOUD_CONNECTING';
+    manager.notify(false);
+
     const initAuth = async () => {
-      if (typeof __initial_auth_token !== 'undefined' && __initial_auth_token) {
-        await signInWithCustomToken(auth, __initial_auth_token);
-      } else {
-        await signInAnonymously(auth);
+      try {
+        if (
+          typeof __initial_auth_token !== 'undefined' &&
+          __initial_auth_token
+        ) {
+          await signInWithCustomToken(auth, __initial_auth_token);
+        } else {
+          await signInAnonymously(auth);
+        }
+      } catch (err) {
+        console.error('Firebase Auth gagal:', err);
+        manager.isCloudConnected = false;
+        manager.storageMode = 'CLOUD_ERROR';
+        manager.cloudError = err?.code || err?.message || 'Auth gagal';
+        manager.notify(false);
       }
     };
     initAuth();
@@ -8681,32 +9455,45 @@ export default function App() {
     manager.setCloudPersistenceHandler(async (serializedState) => {
       try {
         await setDoc(storeDocRef, serializedState);
+        manager.isCloudConnected = true;
+        manager.storageMode = 'CLOUD_CONNECTED';
+        manager.cloudError = '';
+        manager.lastCloudSyncISO = serializedState.updatedAt;
       } catch (err) {
         console.error('Gagal menyimpan ke Cloud Database:', err);
+        manager.storageMode = 'CLOUD_ERROR';
+        manager.cloudError = err?.code || err?.message || 'Write error';
+        manager.notify(false);
       }
     });
 
-    const colRef = collection(
-      db,
-      'artifacts',
-      appId,
-      'public',
-      'data',
-      'koinonia_database'
-    );
-
     const unsubscribeSnapshot = onSnapshot(
-      colRef,
-      (snapshot) => {
-        const mainDoc = snapshot.docs.find((d) => d.id === CLOUD_DOC_ID);
-        if (mainDoc && mainDoc.exists()) {
-          manager.hydrateFromCloud(mainDoc.data());
+      storeDocRef,
+      (docSnap) => {
+        manager.hasReceivedInitialCloudSnapshot = true;
+        manager.isCloudConnected = true;
+        manager.storageMode = 'CLOUD_CONNECTED';
+        manager.cloudError = '';
+        if (docSnap.exists()) {
+          manager.hydrateFromCloud(docSnap.data());
         } else {
-          setDoc(storeDocRef, manager.serializeForCloud()).catch(() => { });
+          const initialData = manager.serializeForCloud();
+          setDoc(storeDocRef, initialData).catch((err) => {
+            console.error('Gagal membuat dokumen awal Firestore:', err);
+            manager.storageMode = 'CLOUD_ERROR';
+            manager.cloudError =
+              err?.code || err?.message || 'Init write error';
+            manager.notify(false);
+          });
+          manager.notify(false);
         }
       },
       (err) => {
         console.error('Cloud Database Listener Error:', err);
+        manager.isCloudConnected = false;
+        manager.storageMode = 'CLOUD_ERROR';
+        manager.cloudError = err?.code || err?.message || 'Snapshot error';
+        manager.notify(false);
       }
     );
 
@@ -8723,50 +9510,65 @@ export default function App() {
   };
 
   const currentUser = manager.authService.getCurrentUser();
+  const storageInfo = manager.getStorageStatusInfo();
 
   if (!currentUser) {
     return (
-      <AuthPortalView
-        manager={manager}
-        onLoginSuccess={(u) => {
-          setActiveMenu('dashboard');
-          showToast(`Selamat datang, ${u.fullName}!`);
-        }}
-        onRegisterSuccess={(u) => {
-          showToast(
-            `Pendaftaran ${u.fullName} berhasil dikirim dan menunggu validasi.`
-          );
-        }}
-      />
+      <>
+        <AuthPortalView
+          manager={manager}
+          onLoginSuccess={(u) => {
+            setActiveMenu('dashboard');
+            showToast(`Selamat datang, ${u.fullName}!`);
+          }}
+          onRegisterSuccess={(u) => {
+            showToast(
+              `Pendaftaran ${u.fullName} berhasil dikirim dan menunggu validasi.`
+            );
+          }}
+        />
+        <KonstaNotificationBanner
+          message={toast}
+          onClose={() => setToast(null)}
+        />
+      </>
     );
   }
 
   if (currentUser.status !== MEMBER_STATUS.APPROVED) {
     return (
-      <div className="min-h-screen bg-zinc-950 text-zinc-100 p-6 flex items-center justify-center">
-        <div className="max-w-lg w-full bg-zinc-900 rounded-3xl p-8 border border-zinc-800 shadow-2xl space-y-4 text-center">
+      <div
+        className={`min-h-[100dvh] p-6 flex items-center justify-center ${
+          isDark ? 'bg-black text-white' : 'bg-[#f2f2f7] text-black'
+        }`}
+      >
+        <div
+          className={`max-w-sm w-full rounded-3xl p-7 border shadow-2xl space-y-4 text-center ${
+            isDark
+              ? 'bg-[#1c1c1e] border-white/10'
+              : 'bg-white border-zinc-200'
+          }`}
+        >
           <div className="w-16 h-16 rounded-2xl bg-amber-500/15 border border-amber-500/30 flex items-center justify-center mx-auto">
             <Clock className="w-8 h-8 text-amber-400" />
           </div>
-          <h1 className="text-xl font-extrabold text-white">
+          <h1 className="text-xl font-extrabold">
             Halo, {currentUser.fullName}!
           </h1>
-          <p className="text-xs text-zinc-400 leading-relaxed">
+          <p className="text-xs opacity-75 leading-relaxed">
             Status pendaftaran Anda saat ini adalah{' '}
-            <strong className="text-amber-300">{currentUser.status}</strong>.
-            Pendaftaran wajib melalui validasi{' '}
-            <strong className="text-white">Leader</strong> atau{' '}
-            <strong className="text-white">Sekretaris</strong> sebelum Nomor
-            Registrasi diterbitkan.
+            <strong className="text-amber-500">{currentUser.status}</strong>.
+            Pendaftaran wajib melalui validasi <strong>Leader</strong> atau{' '}
+            <strong>Sekretaris</strong> sebelum Nomor Registrasi diterbitkan.
           </p>
-          <div className="flex flex-wrap justify-center gap-2 pt-2">
-            <button
-              onClick={() => manager.authService.logout()}
-              className="px-4 py-2.5 rounded-xl bg-zinc-800 hover:bg-zinc-700 text-zinc-200 text-xs font-bold"
-            >
-              Keluar ke Menu Login
-            </button>
-          </div>
+          <button
+            onClick={() => manager.authService.logout()}
+            className={`k-touchable w-full py-3 font-extrabold text-xs ${
+              isIos ? 'rounded-2xl' : 'rounded-full'
+            } bg-indigo-600 text-white`}
+          >
+            Keluar ke Menu Login
+          </button>
         </div>
       </div>
     );
@@ -8776,390 +9578,500 @@ export default function App() {
     manager.getPendingMembers().length +
     manager.getPendingMentorChangeRequests().length;
   const unreadNotifs = manager.getUnreadNotificationsForUser(currentUser.id);
+  const canEvents = currentUser.canManageEvents() || currentUser.isLeader();
+  const moreMenuBadge =
+    unreadNotifs.length + (currentUser.canValidate() ? pendingTotal : 0);
 
-  const navItems = [
-    {
-      id: 'dashboard',
-      label: 'Dashboard Utama',
-      icon: LayoutDashboard,
-      group: 'UTAMA'
+  const pageTitles = {
+    dashboard: { title: 'YehezkielHub', subtitle: 'Beranda Persekutuan' },
+    events: {
+      title: 'Event & Acara',
+      subtitle: currentUser.canManageEvents()
+        ? 'Kelola Acara & Pelayan'
+        : 'Akses Modul Acara'
     },
-    ...(currentUser.canManageEvents() || currentUser.isLeader()
-      ? [
-        {
-          id: 'events',
-          label: currentUser.canManageEvents()
-            ? 'Kelola Event / Acara'
-            : 'Akses Modul Acara',
-          icon: Calendar,
-          group: 'UTAMA'
-        }
-      ]
-      : []),
-    {
-      id: 'reports',
-      label: 'Laporan Pemuridan',
-      icon: ClipboardList,
-      group: 'PEMURIDAN'
-    },
-    {
-      id: 'tree',
-      label: 'Pohon Pemuridan Saya',
-      icon: GitFork,
-      group: 'PEMURIDAN'
-    },
-    {
-      id: 'prayers',
-      label: 'Dinding Doa & Kesaksian',
-      icon: Heart,
-      group: 'KOMUNITAS'
-    },
-    {
-      id: 'finance',
-      label: 'Kas & Persembahan',
-      icon: Wallet,
-      group: 'KOMUNITAS'
-    },
-    {
-      id: 'profile',
-      label: 'Profil & Data Saya',
-      icon: Edit3,
-      group: 'ANGGOTA'
-    },
-    {
-      id: 'directory',
-      label: 'Direktori & Pengurus',
-      icon: Users,
-      group: 'ANGGOTA'
-    },
-    ...(currentUser.canValidate()
-      ? [
-        {
-          id: 'validation',
-          label: 'Pusat Validasi',
-          icon: ShieldCheck,
-          badge: pendingTotal,
-          group: 'OTORITAS'
-        }
-      ]
-      : []),
-    ...(currentUser.isLeader()
-      ? [
-        {
-          id: 'divisions',
-          label: 'Manajemen Divisi',
-          icon: Layers,
-          group: 'OTORITAS'
-        },
-        {
-          id: 'security',
-          label: 'Database & JWT API',
-          icon: Database,
-          group: 'SISTEM'
-        }
-      ]
-      : []),
-    {
-      id: 'notifications',
-      label: 'Notifikasi & Push HP',
-      icon: Bell,
-      badge: unreadNotifs.length,
-      group: 'SISTEM'
-    }
-  ];
-
-  const activeNavObj =
-    navItems.find((n) => n.id === activeMenu) || navItems[0];
-
-  const handleSelectMenu = (id) => {
-    setActiveMenu(id);
-    setMobileSidebarOpen(false);
+    reports: { title: 'Pemuridan', subtitle: 'Laporan & Health Tracker' },
+    tree: { title: 'Pohon Saya', subtitle: 'Upline & Anak Murid' },
+    prayers: { title: 'Pokok Doa', subtitle: 'Dinding Doa & Kesaksian' },
+    finance: { title: 'Kas & Dana', subtitle: 'Persembahan & Transaksi' },
+    profile: { title: 'Profil Saya', subtitle: 'Biodata & Pengajuan Mentor' },
+    directory: { title: 'Direktori', subtitle: 'Anggota & Pengurus' },
+    validation: { title: 'Validasi', subtitle: 'Calon Anggota & Mentor' },
+    divisions: { title: 'Divisi', subtitle: 'Otoritas Leader' },
+    security: { title: 'Database & JWT', subtitle: 'Cloud Sync & Keamanan' },
+    notifications: { title: 'Notifikasi', subtitle: 'Kotak Masuk & Push HP' }
   };
 
+  const currentTitleObj = pageTitles[activeMenu] || pageTitles.dashboard;
+
+  const tabbarItems = [
+    { id: 'dashboard', label: 'Beranda', icon: Home },
+    { id: 'reports', label: 'Pemuridan', icon: ClipboardList },
+    canEvents
+      ? { id: 'events', label: 'Acara', icon: Calendar }
+      : { id: 'tree', label: 'Pohon', icon: GitFork },
+    { id: 'prayers', label: 'Doa', icon: Heart },
+    { id: 'MORE_MENU', label: 'Menu', icon: LayoutGrid, badge: moreMenuBadge }
+  ];
+
+  const handleTabSelect = (id) => {
+    if (id === 'MORE_MENU') {
+      setMenuSheetOpen(true);
+    } else {
+      setActiveMenu(id);
+      setMenuSheetOpen(false);
+    }
+  };
+
+  const handleNavigate = (id) => {
+    setActiveMenu(id);
+    setMenuSheetOpen(false);
+  };
+
+  const isPhoneFrameDesktop = deviceMode === 'PHONE';
+  const statusToneColor =
+    storageInfo.tone === 'emerald'
+      ? 'text-emerald-500'
+      : storageInfo.tone === 'rose'
+        ? 'text-rose-500'
+        : 'text-amber-500';
+
   return (
-    <div className="min-h-screen bg-zinc-950 text-zinc-100 flex">
-      {mobileSidebarOpen && (
-        <div
-          onClick={() => setMobileSidebarOpen(false)}
-          className="fixed inset-0 z-40 bg-black/75 backdrop-blur-sm lg:hidden"
-        />
-      )}
-
-      <aside
-        className={`fixed lg:sticky top-0 left-0 z-50 h-screen bg-zinc-900 border-r border-zinc-800/90 flex flex-col justify-between transition-all duration-300 ease-in-out ${mobileSidebarOpen
-            ? 'translate-x-0 w-72'
-            : '-translate-x-full lg:translate-x-0'
-          } ${sidebarCollapsed ? 'lg:w-20' : 'lg:w-72'}`}
+    <div
+      className={`min-h-[100dvh] w-full flex items-center justify-center transition-colors ${
+        isPhoneFrameDesktop
+          ? isDark
+            ? 'md:bg-[#0c0c0f] md:py-4 md:px-4'
+            : 'md:bg-zinc-300/70 md:py-4 md:px-4'
+          : ''
+      }`}
+    >
+      <div
+        className={`relative w-full flex flex-col overflow-hidden k-app-canvas transition-all duration-300 ${
+          isPhoneFrameDesktop
+            ? `konsta-phone-frame h-[100dvh] md:w-[430px] md:h-[min(900px,calc(100dvh-2rem))] md:rounded-[42px] md:shadow-[0_24px_80px_rgba(0,0,0,0.65)] md:border-[3px] ${
+                isDark ? 'md:border-zinc-700/70' : 'md:border-zinc-900/20'
+              }`
+            : 'h-[100dvh] max-w-full'
+        }`}
       >
-        <div className="p-4 space-y-4 overflow-y-auto flex-1">
-          <div className="flex items-center justify-between gap-2 px-1">
-            <div className="flex items-center gap-3 min-w-0">
-              <BrandLogo sizeClass="w-11 h-11" />
-              {!sidebarCollapsed && (
-                <div className="min-w-0">
-                  <span className="font-extrabold text-white text-sm block truncate">
-                    YehezkielHub
+        <KonstaNavbar
+          title={currentTitleObj.title}
+          subtitle={currentTitleObj.subtitle}
+          left={
+            activeMenu === 'dashboard' ? (
+              <BrandLogo sizeClass="w-8 h-8 !rounded-xl" />
+            ) : (
+              <button
+                type="button"
+                onClick={() => handleNavigate('dashboard')}
+                className={`k-touchable w-8 h-8 rounded-full flex items-center justify-center ${
+                  isDark ? 'bg-white/10 text-white' : 'bg-black/5 text-black'
+                }`}
+                aria-label="Kembali ke Beranda"
+              >
+                <ChevronLeft className="w-5 h-5" />
+              </button>
+            )
+          }
+          right={
+            <>
+              <button
+                type="button"
+                onClick={() =>
+                  setDeviceMode(isPhoneFrameDesktop ? 'FULL' : 'PHONE')
+                }
+                title={
+                  isPhoneFrameDesktop
+                    ? 'Perluas ke Mode Lebar'
+                    : 'Tampilan Bingkai HP'
+                }
+                className={`hidden md:flex k-touchable w-8 h-8 rounded-full items-center justify-center ${
+                  isDark ? 'bg-white/10 text-zinc-200' : 'bg-black/5 text-zinc-700'
+                }`}
+              >
+                {isPhoneFrameDesktop ? (
+                  <Maximize2 className="w-4 h-4" />
+                ) : (
+                  <Minimize2 className="w-4 h-4" />
+                )}
+              </button>
+              <button
+                type="button"
+                onClick={() => setMode(isDark ? 'light' : 'dark')}
+                title="Ganti Dark / Light Mode"
+                className={`k-touchable w-8 h-8 rounded-full flex items-center justify-center ${
+                  isDark
+                    ? 'bg-white/10 text-amber-300'
+                    : 'bg-black/5 text-indigo-600'
+                }`}
+              >
+                {isDark ? (
+                  <Sun className="w-4 h-4" />
+                ) : (
+                  <Moon className="w-4 h-4" />
+                )}
+              </button>
+              <button
+                type="button"
+                onClick={() => handleNavigate('notifications')}
+                className={`k-touchable relative w-8 h-8 rounded-full flex items-center justify-center ${
+                  isDark ? 'bg-white/10 text-white' : 'bg-black/5 text-black'
+                }`}
+                aria-label="Notifikasi"
+              >
+                <Bell className="w-4 h-4" />
+                {unreadNotifs.length > 0 && (
+                  <span className="absolute -top-0.5 -right-0.5 min-w-[16px] h-[16px] px-1 rounded-full bg-[#ff3b30] text-white text-[9px] font-black flex items-center justify-center">
+                    {unreadNotifs.length}
                   </span>
-                  <span className="text-[11px] text-emerald-400 font-semibold flex items-center gap-1">
-                    ● {manager.isCloudConnected ? 'Cloud DB Active' : 'Syncing...'}
-                  </span>
-                </div>
-              )}
-            </div>
+                )}
+              </button>
+            </>
+          }
+        />
 
-            <button
-              onClick={() => setMobileSidebarOpen(false)}
-              className="lg:hidden p-2 rounded-xl text-zinc-400 hover:text-white hover:bg-zinc-800"
-            >
-              <X className="w-5 h-5" />
-            </button>
-            <button
-              onClick={() => setSidebarCollapsed(!sidebarCollapsed)}
-              title={sidebarCollapsed ? 'Perluas Sidebar' : 'Kecilkan Sidebar'}
-              className="hidden lg:flex p-2 rounded-xl text-zinc-400 hover:text-white hover:bg-zinc-800"
-            >
-              {sidebarCollapsed ? (
-                <ChevronRight className="w-4 h-4" />
-              ) : (
-                <ChevronLeft className="w-4 h-4" />
-              )}
-            </button>
+        <main
+          className={`flex-1 overflow-y-auto overflow-x-hidden k-scroll-area px-3.5 sm:px-5 pt-3.5 ${
+            isIos ? 'pb-28' : 'pb-6'
+          }`}
+        >
+          <div
+            className={`${isPhoneFrameDesktop ? 'w-full' : 'max-w-5xl mx-auto'} w-full`}
+          >
+            {activeMenu === 'dashboard' && (
+              <OverviewDashboardView
+                manager={manager}
+                currentUser={currentUser}
+                onNavigate={handleNavigate}
+                onCommentAdded={() =>
+                  showToast('Komentar Anda pada acara berhasil dikirim!')
+                }
+                onToast={showToast}
+              />
+            )}
+
+            {activeMenu === 'events' && (
+              <EventManagementView
+                manager={manager}
+                currentUser={currentUser}
+                onEventSaved={(ev, modeVal) =>
+                  showToast(
+                    `Acara "${ev.title}" (${ev.getDynamicStatus()}) berhasil ${
+                      modeVal === 'CREATED' ? 'ditambahkan' : 'diperbarui'
+                    }!`
+                  )
+                }
+                onEventDeleted={(ev) =>
+                  showToast(`Acara "${ev.title}" berhasil dihapus.`)
+                }
+                onAccessChanged={(res) => setModalData(res)}
+              />
+            )}
+
+            {activeMenu === 'reports' && (
+              <DiscipleshipReportView
+                manager={manager}
+                currentUser={currentUser}
+                onReportCreated={(rep) =>
+                  showToast(
+                    `Laporan pertemuan (${rep.getFormattedMaterialLabel()}) berhasil disimpan!`
+                  )
+                }
+              />
+            )}
+
+            {activeMenu === 'tree' && (
+              <DiscipleshipTreeView manager={manager} currentUser={currentUser} />
+            )}
+
+            {activeMenu === 'prayers' && (
+              <PrayerWallView
+                manager={manager}
+                currentUser={currentUser}
+                onToast={showToast}
+              />
+            )}
+
+            {activeMenu === 'finance' && (
+              <FinanceManagementView
+                manager={manager}
+                currentUser={currentUser}
+                onToast={showToast}
+                onNotificationResult={(res) => setModalData(res)}
+              />
+            )}
+
+            {activeMenu === 'profile' && (
+              <SelfProfileAndMentorView
+                manager={manager}
+                currentUser={currentUser}
+                onProfileSaved={() =>
+                  showToast('Biodata pribadi Anda berhasil diperbarui!')
+                }
+                onMentorRequested={() =>
+                  showToast(
+                    'Pengajuan perubahan pembimbing terkirim ke Leader/Sekretaris!'
+                  )
+                }
+              />
+            )}
+
+            {activeMenu === 'directory' && (
+              <MemberDirectoryView
+                manager={manager}
+                currentUser={currentUser}
+                onNotificationResult={(res) => setModalData(res)}
+                onToast={showToast}
+              />
+            )}
+
+            {activeMenu === 'validation' && currentUser.canValidate() && (
+              <ValidationQueueView
+                manager={manager}
+                currentUser={currentUser}
+                onValidated={(res) => setModalData(res)}
+              />
+            )}
+
+            {activeMenu === 'divisions' && currentUser.isLeader() && (
+              <DivisionManagementView
+                manager={manager}
+                currentUser={currentUser}
+                onSaved={showToast}
+              />
+            )}
+
+            {activeMenu === 'security' && currentUser.isLeader() && (
+              <DatabaseAndJwtSecurityView
+                manager={manager}
+                currentUser={currentUser}
+                onToast={showToast}
+              />
+            )}
+
+            {activeMenu === 'notifications' && (
+              <NotificationCenterView
+                manager={manager}
+                currentUser={currentUser}
+                onToast={showToast}
+              />
+            )}
           </div>
+        </main>
 
-          {!sidebarCollapsed && (
-            <div className="p-3.5 rounded-2xl bg-zinc-950/90 border border-zinc-800 space-y-2">
-              <div className="flex items-center justify-between gap-2">
-                <span className="font-mono text-[10px] px-2 py-0.5 rounded bg-zinc-800 text-amber-300 font-bold">
-                  {currentUser.registrationNumber}
-                </span>
-                <span className="text-[10px] text-zinc-400 font-mono">
-                  @{currentUser.username}
-                </span>
-              </div>
-              <p className="text-xs font-extrabold text-white truncate">
+        <KonstaTabbar
+          items={tabbarItems}
+          activeId={menuSheetOpen ? 'MORE_MENU' : activeMenu}
+          onSelect={handleTabSelect}
+        />
+
+        <KonstaSheet
+          opened={menuSheetOpen}
+          onClose={() => setMenuSheetOpen(false)}
+          title="Menu & Pengaturan"
+          subtitle={`${currentUser.fullName} • ${currentUser.registrationNumber}`}
+        >
+          <div
+            className={`p-3.5 rounded-2xl flex items-center gap-3 ${
+              isDark ? 'bg-[#2c2c2e]' : 'bg-white'
+            }`}
+          >
+            <BrandLogo sizeClass="w-12 h-12 !rounded-2xl" />
+            <div className="min-w-0 flex-1">
+              <p className="text-sm font-black truncate">
                 {currentUser.fullName}
               </p>
-              <CommitteeRoleBadge member={currentUser} />
-            </div>
-          )}
-
-          <nav className="space-y-1 pt-1">
-            {navItems.map((item) => {
-              const Icon = item.icon;
-              const active = activeMenu === item.id;
-              return (
-                <button
-                  key={item.id}
-                  onClick={() => handleSelectMenu(item.id)}
-                  title={sidebarCollapsed ? item.label : undefined}
-                  className={`w-full flex items-center justify-between gap-3 px-3.5 py-2.5 rounded-2xl text-xs font-bold transition-all ${active
-                      ? 'bg-indigo-600 text-white shadow-lg shadow-indigo-600/25'
-                      : 'text-zinc-400 hover:bg-zinc-800/80 hover:text-zinc-100'
-                    }`}
-                >
-                  <div className="flex items-center gap-3 min-w-0">
-                    <Icon
-                      className={`w-4 h-4 shrink-0 ${active ? 'text-white' : 'text-zinc-400'
-                        }`}
-                    />
-                    {!sidebarCollapsed && (
-                      <span className="truncate">{item.label}</span>
-                    )}
-                  </div>
-                  {!sidebarCollapsed && item.badge > 0 && (
-                    <span className="px-2 py-0.5 rounded-full text-[10px] bg-amber-400 text-zinc-950 font-extrabold shrink-0">
-                      {item.badge}
-                    </span>
-                  )}
-                </button>
-              );
-            })}
-          </nav>
-        </div>
-
-        <div className="p-4 border-t border-zinc-800 bg-zinc-950/50">
-          <button
-            onClick={() => manager.authService.logout()}
-            title="Keluar ke Menu Login"
-            className="w-full py-2.5 px-3.5 rounded-2xl bg-rose-500/15 hover:bg-rose-600 text-rose-300 hover:text-white border border-rose-500/30 font-extrabold text-xs flex items-center justify-center gap-2 transition-all"
-          >
-            <LogOut className="w-4 h-4 shrink-0" />
-            {!sidebarCollapsed && <span>Keluar / Menu Login</span>}
-          </button>
-        </div>
-      </aside>
-
-      <div className="flex-1 flex flex-col min-w-0 bg-zinc-950">
-        <header className="sticky top-0 z-30 bg-zinc-900/85 backdrop-blur-md border-b border-zinc-800 px-4 sm:px-6 py-3.5 flex items-center justify-between gap-3">
-          <div className="flex items-center gap-3 min-w-0">
-            <button
-              onClick={() => setMobileSidebarOpen(true)}
-              className="lg:hidden p-2 rounded-xl bg-zinc-800 text-zinc-200 hover:bg-zinc-700"
-              aria-label="Buka Menu Sidebar"
-            >
-              <Menu className="w-5 h-5" />
-            </button>
-            <div className="min-w-0">
-              <h2 className="text-sm sm:text-base font-extrabold text-white truncate">
-                {activeNavObj.label}
-              </h2>
-              <p className="text-[11px] text-zinc-400 truncate hidden sm:block">
-                Login sebagai{' '}
-                <strong className="text-zinc-200">
-                  {currentUser.fullName}
-                </strong>{' '}
-                ({currentUser.getRoleBadgeInfo().label})
+              <p
+                className={`text-[11px] truncate ${
+                  isDark ? 'text-zinc-400' : 'text-zinc-500'
+                }`}
+              >
+                {currentUser.getRoleBadgeInfo().label} • @{currentUser.username}
               </p>
+              <span className={`text-[10px] font-bold ${statusToneColor}`}>
+                ● {storageInfo.shortLabel}
+              </span>
             </div>
           </div>
 
-          <div className="flex items-center gap-2 shrink-0">
-            <button
-              onClick={() => setActiveMenu('notifications')}
-              className="relative p-2 rounded-xl bg-zinc-800 hover:bg-zinc-700 text-zinc-200 border border-zinc-700"
-            >
-              <Bell className="w-4 h-4" />
-              {unreadNotifs.length > 0 && (
-                <span className="absolute -top-1 -right-1 w-4 h-4 rounded-full bg-amber-400 text-zinc-950 text-[10px] font-extrabold flex items-center justify-center">
-                  {unreadNotifs.length}
-                </span>
-              )}
-            </button>
+          <KonstaBlockTitle className="!pt-1">Fitur Utama</KonstaBlockTitle>
+          <KonstaList>
+            <KonstaListItem
+              icon={GitFork}
+              iconBg="bg-emerald-500"
+              title="Pohon Pemuridan Saya"
+              subtitle="Garis pembimbing & anak murid"
+              active={activeMenu === 'tree'}
+              onClick={() => handleNavigate('tree')}
+            />
+            <KonstaListItem
+              icon={Users}
+              iconBg="bg-indigo-500"
+              title="Direktori & Pengurus"
+              subtitle="Cari anggota, status & jabatan"
+              active={activeMenu === 'directory'}
+              onClick={() => handleNavigate('directory')}
+            />
+            <KonstaListItem
+              icon={Wallet}
+              iconBg="bg-teal-500"
+              title="Kas & Persembahan"
+              subtitle="Transparansi keuangan persekutuan"
+              active={activeMenu === 'finance'}
+              onClick={() => handleNavigate('finance')}
+            />
+            <KonstaListItem
+              icon={Edit3}
+              iconBg="bg-sky-500"
+              title="Profil & Data Saya"
+              subtitle="Ubah biodata & ajukan mentor"
+              active={activeMenu === 'profile'}
+              onClick={() => handleNavigate('profile')}
+            />
+            <KonstaListItem
+              icon={Bell}
+              iconBg="bg-rose-500"
+              title="Notifikasi & Push HP"
+              subtitle="Kotak masuk email & izin perangkat"
+              badge={unreadNotifs.length}
+              active={activeMenu === 'notifications'}
+              onClick={() => handleNavigate('notifications')}
+            />
+          </KonstaList>
+
+          {(currentUser.canValidate() || currentUser.isLeader()) && (
+            <>
+              <KonstaBlockTitle>Otoritas Pengurus</KonstaBlockTitle>
+              <KonstaList>
+                {currentUser.canValidate() && (
+                  <KonstaListItem
+                    icon={ShieldCheck}
+                    iconBg="bg-amber-500"
+                    title="Pusat Validasi"
+                    subtitle="Calon anggota & ubah pembimbing"
+                    badge={pendingTotal}
+                    active={activeMenu === 'validation'}
+                    onClick={() => handleNavigate('validation')}
+                  />
+                )}
+                {currentUser.isLeader() && (
+                  <KonstaListItem
+                    icon={Layers}
+                    iconBg="bg-purple-500"
+                    title="Manajemen Divisi"
+                    subtitle="Tambah, edit & hapus divisi"
+                    active={activeMenu === 'divisions'}
+                    onClick={() => handleNavigate('divisions')}
+                  />
+                )}
+                {currentUser.isLeader() && (
+                  <KonstaListItem
+                    icon={Database}
+                    iconBg="bg-zinc-600"
+                    title="Database & JWT API"
+                    subtitle="Backup JSON, Cloud Firebase & Token"
+                    active={activeMenu === 'security'}
+                    onClick={() => handleNavigate('security')}
+                  />
+                )}
+              </KonstaList>
+            </>
+          )}
+
+          <KonstaBlockTitle>Tampilan Konsta UI (PWA)</KonstaBlockTitle>
+          <div
+            className={`p-3 rounded-2xl space-y-2.5 ${
+              isDark ? 'bg-[#2c2c2e]' : 'bg-white'
+            }`}
+          >
+            <div>
+              <span
+                className={`block text-[10px] font-bold uppercase mb-1 ${
+                  isDark ? 'text-zinc-400' : 'text-zinc-500'
+                }`}
+              >
+                Gaya Sistem Operasi
+              </span>
+              <KonstaSegmented
+                value={theme}
+                onChange={setTheme}
+                options={[
+                  { value: 'ios', label: 'iOS (Liquid)' },
+                  { value: 'material', label: 'Android (M3)' }
+                ]}
+              />
+            </div>
+            <div>
+              <span
+                className={`block text-[10px] font-bold uppercase mb-1 ${
+                  isDark ? 'text-zinc-400' : 'text-zinc-500'
+                }`}
+              >
+                Mode Warna
+              </span>
+              <KonstaSegmented
+                value={mode}
+                onChange={setMode}
+                options={[
+                  { value: 'dark', label: 'Dark OLED' },
+                  { value: 'light', label: 'Light Mode' }
+                ]}
+              />
+            </div>
+            <div className="hidden md:block">
+              <span
+                className={`block text-[10px] font-bold uppercase mb-1 ${
+                  isDark ? 'text-zinc-400' : 'text-zinc-500'
+                }`}
+              >
+                Ukuran Layar Desktop
+              </span>
+              <KonstaSegmented
+                value={deviceMode}
+                onChange={setDeviceMode}
+                options={[
+                  { value: 'PHONE', label: 'Bingkai HP' },
+                  { value: 'FULL', label: 'Layar Lebar' }
+                ]}
+              />
+            </div>
           </div>
-        </header>
 
-        <main className="max-w-7xl w-full mx-auto flex-1 p-4 sm:p-6">
-          {activeMenu === 'dashboard' && (
-            <OverviewDashboardView
-              manager={manager}
-              currentUser={currentUser}
-              onNavigate={setActiveMenu}
-              onCommentAdded={() =>
-                showToast('Komentar Anda pada acara berhasil dikirim!')
-              }
-              onToast={showToast}
+          <KonstaList className="mt-1">
+            <KonstaListItem
+              icon={LogOut}
+              danger
+              title="Keluar dari Akun"
+              subtitle="Kembali ke menu login"
+              onClick={() => {
+                setMenuSheetOpen(false);
+                manager.authService.logout();
+              }}
             />
-          )}
+          </KonstaList>
+        </KonstaSheet>
 
-          {activeMenu === 'events' && (
-            <EventManagementView
-              manager={manager}
-              currentUser={currentUser}
-              onEventSaved={(ev, mode) =>
-                showToast(
-                  `Acara "${ev.title}" (${ev.getDynamicStatus()}) berhasil ${mode === 'CREATED' ? 'ditambahkan' : 'diperbarui'
-                  }!`
-                )
-              }
-              onEventDeleted={(ev) =>
-                showToast(`Acara "${ev.title}" berhasil dihapus.`)
-              }
-              onAccessChanged={(res) => setModalData(res)}
-            />
-          )}
+        <KonstaNotificationBanner
+          message={toast}
+          onClose={() => setToast(null)}
+        />
 
-          {activeMenu === 'reports' && (
-            <DiscipleshipReportView
-              manager={manager}
-              currentUser={currentUser}
-              onReportCreated={(rep) =>
-                showToast(
-                  `Laporan pertemuan (${rep.getFormattedMaterialLabel()}) berhasil disimpan!`
-                )
-              }
-            />
-          )}
-
-          {activeMenu === 'tree' && (
-            <DiscipleshipTreeView manager={manager} currentUser={currentUser} />
-          )}
-
-          {activeMenu === 'prayers' && (
-            <PrayerWallView
-              manager={manager}
-              currentUser={currentUser}
-              onToast={showToast}
-            />
-          )}
-
-          {activeMenu === 'finance' && (
-            <FinanceManagementView
-              manager={manager}
-              currentUser={currentUser}
-              onToast={showToast}
-              onNotificationResult={(res) => setModalData(res)}
-            />
-          )}
-
-          {activeMenu === 'profile' && (
-            <SelfProfileAndMentorView
-              manager={manager}
-              currentUser={currentUser}
-              onProfileSaved={() =>
-                showToast('Biodata pribadi Anda berhasil diperbarui!')
-              }
-              onMentorRequested={() =>
-                showToast(
-                  'Pengajuan perubahan pembimbing terkirim ke Leader/Sekretaris!'
-                )
-              }
-            />
-          )}
-
-          {activeMenu === 'directory' && (
-            <MemberDirectoryView
-              manager={manager}
-              currentUser={currentUser}
-              onNotificationResult={(res) => setModalData(res)}
-              onToast={showToast}
-            />
-          )}
-
-          {activeMenu === 'validation' && currentUser.canValidate() && (
-            <ValidationQueueView
-              manager={manager}
-              currentUser={currentUser}
-              onValidated={(res) => setModalData(res)}
-            />
-          )}
-
-          {activeMenu === 'divisions' && currentUser.isLeader() && (
-            <DivisionManagementView
-              manager={manager}
-              currentUser={currentUser}
-              onSaved={showToast}
-            />
-          )}
-
-          {activeMenu === 'security' && currentUser.isLeader() && (
-            <DatabaseAndJwtSecurityView
-              manager={manager}
-              currentUser={currentUser}
-              onToast={showToast}
-            />
-          )}
-
-          {activeMenu === 'notifications' && (
-            <NotificationCenterView
-              manager={manager}
-              currentUser={currentUser}
-              onToast={showToast}
-            />
-          )}
-        </main>
+        <ValidationResultModal
+          data={modalData}
+          onClose={() => setModalData(null)}
+        />
       </div>
-
-      {toast && (
-        <div className="fixed bottom-5 right-5 z-50 px-4 py-3 rounded-2xl bg-zinc-900 border border-zinc-700 text-white text-xs font-bold shadow-2xl flex items-center gap-2 max-w-md">
-          <CheckCircle className="w-4 h-4 text-emerald-400 shrink-0" />
-          <span>{toast}</span>
-        </div>
-      )}
-
-      <ValidationResultModal
-        data={modalData}
-        onClose={() => setModalData(null)}
-      />
     </div>
+  );
+}
+
+export default function App() {
+  return (
+    <AppErrorBoundary>
+      <KonstaAppProvider>
+        <YehezkielHubShell />
+      </KonstaAppProvider>
+    </AppErrorBoundary>
   );
 }
