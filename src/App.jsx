@@ -91,12 +91,12 @@ const DEFAULT_COLLECTION_NAME = 'koinonia_database';
 // Saat menyalin ulang file ini, PERTAHANKAN nilai milik project Anda sendiri di bawah ini!
 const DEFAULT_FIREBASE_CONFIG = {
   apiKey: "AIzaSyCDs-2s8YQ4ZjwLKzUxIt9HHO3ulffIJ1M",
-    authDomain: "yehezkielhub.firebaseapp.com",
-    projectId: "yehezkielhub",
-    storageBucket: "yehezkielhub.firebasestorage.app",
-    messagingSenderId: "935026574566",
-    appId: "1:935026574566:web:7bb77d7090d7124bc3a727",
-    measurementId: "G-QZHSFSPBB2"
+  authDomain: "yehezkielhub.firebaseapp.com",
+  projectId: "yehezkielhub",
+  storageBucket: "yehezkielhub.firebasestorage.app",
+  messagingSenderId: "935026574566",
+  appId: "1:935026574566:web:7bb77d7090d7124bc3a727",
+  measurementId: "G-QZHSFSPBB2"
 };
 
 // Resolusi App ID & Firebase Config
@@ -541,27 +541,160 @@ function downloadCsvFile(filename, headers = [], rows = []) {
 // 1B. LOGO YEHEZKIEL MINISTRY, WEB PUSH NOTIFICATION & ERROR BOUNDARY
 // ============================================================================
 
+// Daftar lokasi gambar logo asli di folder public/ (prioritas utama)
+const LOGO_CANDIDATE_URLS = [
+  '/logo.jpg',
+  '/logo%20(2).jpg',
+  '/logo.jpeg',
+  '/logo.png'
+];
+
+function buildMiniSkullSvg(cx, cy, s = 1) {
+  return `<g transform="translate(${cx} ${cy}) scale(${s})">
+    <ellipse cx="0" cy="-2" rx="6.2" ry="6.8" fill="#ffffff" stroke="#111111" stroke-width="1.2"/>
+    <path d="M-3.5 3.6 L-3.2 7.2 Q0 8.2 3.2 7.2 L3.5 3.6" fill="#ffffff" stroke="#111111" stroke-width="1"/>
+    <circle cx="-2.4" cy="-0.8" r="1.45" fill="#111111"/>
+    <circle cx="2.4" cy="-0.8" r="1.45" fill="#111111"/>
+    <path d="M0 1.2 L-0.9 3 L0.9 3 Z" fill="#111111"/>
+  </g>`;
+}
+
+function buildSkeletonWarriorSvg(cx, footY = 340, s = 1) {
+  return `<g transform="translate(${cx} ${footY}) scale(${s})">
+    <path d="M-4.5 -52 L-7 -8 L-5.2 -2 M4.5 -52 L7 -8 L5.2 -2" fill="none" stroke="#111111" stroke-width="1.45" stroke-linecap="round"/>
+    <path d="M-9 -2 L-4 -2 M4 -2 L9 -2" stroke="#111111" stroke-width="1.3" stroke-linecap="round"/>
+    <path d="M-6.5 -56 L-11 -48 L-10 -28 M6.5 -56 L11 -48 L10 -28" fill="none" stroke="#111111" stroke-width="1.3" stroke-linecap="round"/>
+    <ellipse cx="0" cy="-54" rx="7.2" ry="4.5" fill="#111111" fill-opacity="0.12" stroke="#111111" stroke-width="1.2"/>
+    <circle cx="-2.8" cy="-53.5" r="2.1" fill="#111111"/>
+    <circle cx="2.8" cy="-53.5" r="2.1" fill="#111111"/>
+    <path d="M-8 -81 Q0 -85 8 -81 L9.5 -64 Q0 -59 -9.5 -64 Z" fill="#ffffff" stroke="#111111" stroke-width="1.25"/>
+    <line x1="0" y1="-83" x2="0" y2="-61" stroke="#111111" stroke-width="1.2"/>
+    <path d="M-7.5 -76 Q0 -73 7.5 -76 M-8 -71 Q0 -68 8 -71 M-7 -66 Q0 -63.5 7 -66" fill="none" stroke="#111111" stroke-width="1.1"/>
+    <path d="M-9 -82 L-14 -72 L-13 -48 M9 -82 L14 -72 L13 -48" fill="none" stroke="#111111" stroke-width="1.4" stroke-linecap="round"/>
+    <ellipse cx="0" cy="-96" rx="7.5" ry="8.4" fill="#ffffff" stroke="#111111" stroke-width="1.25"/>
+    <path d="M-4.2 -89.5 L-3.6 -84.5 Q0 -83 3.6 -84.5 L4.2 -89.5" fill="#ffffff" stroke="#111111" stroke-width="1.1"/>
+    <circle cx="-2.8" cy="-94.8" r="1.8" fill="#111111"/>
+    <circle cx="2.8" cy="-94.8" r="1.8" fill="#111111"/>
+    <path d="M0 -92 L-1 -89.8 L1 -89.8 Z" fill="#111111"/>
+  </g>`;
+}
+
+const BACK_SKULL_COORDS = [
+  [136, 186, 0.85], [160, 181, 0.85], [184, 184, 0.85], [206, 192, 0.82],
+  [124, 204, 0.88], [148, 201, 0.88], [174, 200, 0.88], [198, 208, 0.86],
+  [116, 222, 0.9], [140, 220, 0.9], [166, 219, 0.9], [190, 224, 0.9],
+  [294, 192, 0.82], [316, 184, 0.85], [340, 181, 0.85], [364, 186, 0.85],
+  [302, 208, 0.86], [326, 200, 0.88], [352, 201, 0.88], [376, 204, 0.88],
+  [310, 224, 0.9], [334, 219, 0.9], [360, 220, 0.9], [384, 222, 0.9]
+];
+
+const FRONT_SKELETON_X = [125, 149, 173, 197, 303, 327, 351, 375];
+
 const DEFAULT_YEHEZKIEL_LOGO_SVG = `
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 240 240" width="240" height="240">
-  <rect width="240" height="240" rx="44" fill="#ffffff" />
-  <path d="M28 60 Q72 42 120 34 Q168 42 212 60 L204 128 Q194 186 120 220 Q46 186 36 128 Z" fill="#ffffff" stroke="#111111" stroke-width="4.5" stroke-linejoin="round" />
-  <path d="M38 68 Q78 52 120 45 Q162 52 202 68 L195 126 Q186 177 120 208 Q54 177 45 126 Z" fill="none" stroke="#111111" stroke-width="1.8" />
-  <text x="72" y="34" transform="rotate(-14 72 34)" text-anchor="middle" font-family="Georgia, serif" font-size="16" font-weight="700" fill="#111111" letter-spacing="1.2">YEHEZKIEL</text>
-  <text x="168" y="34" transform="rotate(14 168 34)" text-anchor="middle" font-family="Georgia, serif" font-size="16" font-weight="700" fill="#111111" letter-spacing="1.2">MINISTRY</text>
-  <line x1="48" y1="142" x2="192" y2="142" stroke="#111111" stroke-width="1.6" />
-  <path d="M120 68 L138 78 L133 116 L120 132 L107 116 L102 78 Z" fill="#111111" />
-  <path d="M120 75 L128 81 L125 110 L120 120 L115 110 L112 81 Z" fill="#ffffff" />
-  <path d="M113 136 L127 136 L123 186 L120 194 L117 186 Z" fill="#111111" />
-  <line x1="104" y1="104" x2="136" y2="104" stroke="#111111" stroke-width="3" />
-  <path d="M133 88 L156 66" stroke="#111111" stroke-width="3.5" stroke-linecap="round" />
-  <circle cx="82" cy="108" r="7" fill="none" stroke="#111111" stroke-width="2" />
-  <circle cx="67" cy="118" r="6" fill="none" stroke="#111111" stroke-width="1.8" />
-  <circle cx="158" cy="108" r="7" fill="none" stroke="#111111" stroke-width="2" />
-  <circle cx="173" cy="118" r="6" fill="none" stroke="#111111" stroke-width="1.8" />
-  <line x1="82" y1="115" x2="82" y2="138" stroke="#111111" stroke-width="2" />
-  <line x1="158" y1="115" x2="158" y2="138" stroke="#111111" stroke-width="2" />
-  <text x="86" y="168" text-anchor="middle" font-family="Georgia, serif" font-size="22" font-weight="700" fill="#111111">19</text>
-  <text x="154" y="168" text-anchor="middle" font-family="Georgia, serif" font-size="22" font-weight="700" fill="#111111">97</text>
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" viewBox="0 0 500 500" width="500" height="500">
+  <defs>
+    <path id="yh-arc-left" d="M 42 138 Q 146 122 246 80" fill="none" />
+    <path id="yh-arc-right" d="M 254 80 Q 354 122 458 138" fill="none" />
+    <clipPath id="yh-shield-inner">
+      <path d="M 65 162 Q 155 150 250 147 Q 345 150 435 162 L 430 238 C 414 328 380 398 250 450 C 120 398 86 328 70 238 Z" />
+    </clipPath>
+  </defs>
+
+  <rect width="500" height="500" fill="#ffffff" />
+
+  <!-- Tipografi Lengkung YEHEZKIEL MINISTRY -->
+  <text font-family="Georgia, 'Times New Roman', serif" font-size="31" font-weight="700" letter-spacing="1.2" fill="#ffffff" stroke="#111111" stroke-width="1.35">
+    <textPath href="#yh-arc-left" xlink:href="#yh-arc-left" startOffset="50%" text-anchor="middle">YEHEZKIEL</textPath>
+  </text>
+  <text font-family="Georgia, 'Times New Roman', serif" font-size="31" font-weight="700" letter-spacing="1.5" fill="#ffffff" stroke="#111111" stroke-width="1.35">
+    <textPath href="#yh-arc-right" xlink:href="#yh-arc-right" startOffset="50%" text-anchor="middle">MINISTRY</textPath>
+  </text>
+
+  <!-- Ornamen Pita Sayap Atas -->
+  <g fill="none" stroke="#111111" stroke-linecap="round">
+    <path d="M 52 142 Q 150 132 238 96" stroke-width="2" />
+    <path d="M 68 145 Q 152 136 226 108" stroke-width="1.1" />
+    <path d="M 88 146 Q 160 139 216 119" stroke-width="0.9" />
+    <path d="M 448 142 Q 350 132 262 96" stroke-width="2" />
+    <path d="M 432 145 Q 348 136 274 108" stroke-width="1.1" />
+    <path d="M 412 146 Q 340 139 284 119" stroke-width="0.9" />
+  </g>
+
+  <!-- Bingkai Perisai Luar & Dalam -->
+  <path d="M 50 148 Q 150 135 250 132 Q 350 135 450 148 L 444 238 C 428 338 388 410 250 470 C 112 410 72 338 56 238 Z" fill="#ffffff" stroke="#111111" stroke-width="3.2" stroke-linejoin="round" />
+  <path d="M 56 154 Q 152 141 250 138 Q 348 141 444 154 L 438 238 C 423 334 384 404 250 462 C 116 404 77 334 62 238 Z" fill="none" stroke="#111111" stroke-width="1.2" stroke-linejoin="round" />
+  <path d="M 65 162 Q 155 150 250 147 Q 345 150 435 162 L 430 238 C 414 328 380 398 250 450 C 120 398 86 328 70 238 Z" fill="#ffffff" stroke="#111111" stroke-width="2" stroke-linejoin="round" />
+
+  <!-- Aksen Garis Tegas Bawah Bingkai Perisai -->
+  <path d="M 102 356 L 152 406 M 114 356 L 160 402 M 398 356 L 348 406 M 386 356 L 340 402" stroke="#111111" stroke-width="2.2" />
+  <path d="M 176 426 L 210 448 M 324 426 L 290 448" stroke="#111111" stroke-width="2.4" />
+
+  <!-- Isi Perisai (Terpotong Rapi di Dalam Bingkai) -->
+  <g clip-path="url(#yh-shield-inner)">
+    <!-- Garis Cakrawala -->
+    <line x1="94" y1="342" x2="406" y2="342" stroke="#111111" stroke-width="1.8" />
+
+    <!-- Pasukan Lembah Tulang Kering (Latar & Depan) -->
+    <g opacity="0.96">
+      ${BACK_SKULL_COORDS.map(([x, y, s]) => buildMiniSkullSvg(x, y, s)).join('\n      ')}
+      ${FRONT_SKELETON_X.map((x) => buildSkeletonWarriorSvg(x, 341, 0.94)).join('\n      ')}
+    </g>
+
+    <!-- Sosok Utama Ksatria / Prajurit Tengah -->
+    <g>
+      <!-- Pedang Diagonal di Belakang Bahu Kanan -->
+      <g transform="translate(288 206) rotate(36)">
+        <rect x="-5" y="-44" width="10" height="66" rx="2" fill="#e5e5e5" stroke="#111111" stroke-width="1.7" />
+        <line x1="0" y1="-40" x2="0" y2="18" stroke="#111111" stroke-width="1.2" />
+        <path d="M-18 -8 Q0 -14 18 -8 L16 -2 Q0 -6 -16 -2 Z" fill="#ffffff" stroke="#111111" stroke-width="1.7" />
+        <path d="M-6 -44 Q0 -50 6 -44 L4 -36 L-4 -36 Z" fill="#111111" />
+      </g>
+
+      <!-- Jambul Kecil Atas Helm -->
+      <path d="M 244 166 Q 250 154 256 166 L 266 172 Q 250 164 234 172 Z" fill="#ffffff" stroke="#111111" stroke-width="1.5" />
+      <circle cx="250" cy="172" r="5" fill="#ffffff" stroke="#111111" stroke-width="1.5" />
+
+      <!-- Helm & Visor -->
+      <path d="M 224 190 Q 250 174 276 190 L 274 226 L 250 242 L 226 226 Z" fill="#ffffff" stroke="#111111" stroke-width="2.2" stroke-linejoin="round" />
+      <path d="M 226 196 Q 250 184 274 196 M 226 204 Q 250 192 274 204" fill="none" stroke="#111111" stroke-width="2" />
+      <path d="M 233 210 L 267 210 L 262 222 L 250 236 L 238 222 Z" fill="#111111" />
+      <path d="M 248 210 L 252 210 L 251 232 L 249 232 Z" fill="#ffffff" />
+      <path d="M 234 216 L 266 216" stroke="#ffffff" stroke-width="1.6" />
+
+      <!-- Pelindung Bahu & Pelat Dada Ornamen -->
+      <path d="M 192 270 Q 214 230 250 242 Q 286 230 308 270 Q 290 256 270 264 L 250 308 L 230 264 Q 210 256 192 270 Z" fill="#111111" stroke="#111111" stroke-width="1.5" stroke-linejoin="round" />
+      <path d="M 200 264 Q 218 238 245 248 L 233 266 Q 216 254 200 264 Z" fill="#ffffff" stroke="#111111" stroke-width="1.2" />
+      <path d="M 300 264 Q 282 238 255 248 L 267 266 Q 284 254 300 264 Z" fill="#ffffff" stroke="#111111" stroke-width="1.2" />
+      <path d="M 232 252 L 268 252 L 250 296 Z" fill="#ffffff" stroke="#111111" stroke-width="1.8" />
+      <path d="M 241 262 L 259 262 L 250 284 Z" fill="#111111" />
+
+      <!-- Perisai Dada & Sabuk Bawah -->
+      <path d="M 222 274 L 232 324 L 250 338 L 268 324 L 278 274" fill="#ffffff" stroke="#111111" stroke-width="2" />
+      <path d="M 228 282 Q 250 302 272 282 L 265 322 Q 250 336 235 322 Z" fill="#111111" />
+      <path d="M 236 292 L 250 326 L 264 292 L 250 304 Z" fill="#ffffff" />
+
+      <!-- Jubah / Pilar Tengah & Sayap Bawah -->
+      <path d="M 232 326 Q 250 306 268 326 L 278 368 Q 250 388 222 368 Z" fill="#111111" stroke="#111111" stroke-width="1.4" />
+      <path d="M 234 334 Q 250 318 266 334 L 250 364 Z" fill="#ffffff" opacity="0.22" />
+      <path d="M 238 370 L 262 370 L 256 410 L 250 422 L 244 410 Z" fill="#111111" />
+      <path d="M 246 372 L 254 372 L 252 406 L 248 406 Z" fill="#ffffff" />
+      <!-- Sayap Daun Sisi Bawah -->
+      <path d="M 230 348 C 214 358 206 382 214 406 C 222 388 228 378 234 370 Z" fill="#ffffff" stroke="#111111" stroke-width="1.6" />
+      <path d="M 270 348 C 286 358 294 382 286 406 C 278 388 272 378 266 370 Z" fill="#ffffff" stroke="#111111" stroke-width="1.6" />
+      <path d="M 218 394 L 236 376 M 215 404 L 232 388 M 282 394 L 264 376 M 285 404 L 268 388" stroke="#111111" stroke-width="1.2" />
+
+      <!-- Ornamen Jaring / Filigree Bawah -->
+      <g transform="translate(250 428)">
+        <ellipse cx="0" cy="0" rx="18" ry="15" fill="#ffffff" stroke="#111111" stroke-width="1.5" />
+        <path d="M-12 -8 L12 8 M-14 -2 L10 12 M-10 -12 L14 2 M12 -8 L-12 8 M14 -2 L-10 12 M10 -12 L-14 2" stroke="#111111" stroke-width="1" />
+        <path d="M-19 10 L-8 22 L0 16 L8 22 L19 10" fill="none" stroke="#111111" stroke-width="1.4" />
+      </g>
+    </g>
+
+    <!-- Tahun 19 & 97 -->
+    <text x="190" y="384" transform="rotate(-8 190 384)" text-anchor="middle" font-family="Georgia, 'Times New Roman', serif" font-size="38" font-weight="700" fill="#ffffff" stroke="#111111" stroke-width="1.7">19</text>
+    <text x="310" y="384" transform="rotate(8 310 384)" text-anchor="middle" font-family="Georgia, 'Times New Roman', serif" font-size="38" font-weight="700" fill="#ffffff" stroke="#111111" stroke-width="1.7">97</text>
+  </g>
 </svg>
 `.trim();
 
@@ -570,19 +703,24 @@ const DEFAULT_YEHEZKIEL_LOGO_URL = `data:image/svg+xml;charset=UTF-8,${encodeURI
 )}`;
 
 function BrandLogo({ sizeClass = 'w-12 h-12', className = '' }) {
-  const [imgSrc, setImgSrc] = useState('/logo.jpg');
+  const [srcIndex, setSrcIndex] = useState(0);
+  const currentSrc =
+    srcIndex < LOGO_CANDIDATE_URLS.length
+      ? LOGO_CANDIDATE_URLS[srcIndex]
+      : DEFAULT_YEHEZKIEL_LOGO_URL;
+
   return (
     <div
-      className={`${sizeClass} rounded-2xl bg-white p-1 border border-zinc-300/60 shadow-md flex items-center justify-center overflow-hidden shrink-0 ${className}`}
+      className={`${sizeClass} rounded-2xl bg-white p-0.5 border border-zinc-300/70 shadow-md flex items-center justify-center overflow-hidden shrink-0 ${className}`}
     >
       <img
-        src={imgSrc}
+        src={currentSrc}
         alt="Logo Yehezkiel Ministry 1997"
         className="w-full h-full object-contain"
         onError={() => {
-          if (imgSrc !== DEFAULT_YEHEZKIEL_LOGO_URL) {
-            setImgSrc(DEFAULT_YEHEZKIEL_LOGO_URL);
-          }
+          setSrcIndex((prev) =>
+            prev < LOGO_CANDIDATE_URLS.length ? prev + 1 : prev
+          );
         }}
       />
     </div>
@@ -884,11 +1022,11 @@ class AppErrorBoundary extends React.Component {
 
 const KonstaThemeContext = createContext({
   theme: 'ios',
-  setTheme: () => {},
+  setTheme: () => { },
   mode: 'dark',
-  setMode: () => {},
+  setMode: () => { },
   deviceMode: 'PHONE',
-  setDeviceMode: () => {},
+  setDeviceMode: () => { },
   isIos: true,
   isDark: true
 });
@@ -1174,15 +1312,12 @@ function KonstaBlockTitle({ children, className = '' }) {
   const { isIos, isDark } = useKonstaTheme();
   return (
     <div
-      className={`px-2 pt-3 pb-1.5 flex items-center justify-between ${
-        isIos
-          ? `text-[11px] font-semibold uppercase tracking-wider ${
-              isDark ? 'text-zinc-400' : 'text-zinc-500'
-            }`
-          : `text-xs font-bold tracking-tight ${
-              isDark ? 'text-indigo-300' : 'text-indigo-700'
-            }`
-      } ${className}`}
+      className={`px-2 pt-3 pb-1.5 flex items-center justify-between ${isIos
+          ? `text-[11px] font-semibold uppercase tracking-wider ${isDark ? 'text-zinc-400' : 'text-zinc-500'
+          }`
+          : `text-xs font-bold tracking-tight ${isDark ? 'text-indigo-300' : 'text-indigo-700'
+          }`
+        } ${className}`}
     >
       {children}
     </div>
@@ -1193,15 +1328,13 @@ function KonstaSegmented({ options = [], value, onChange, className = '' }) {
   const { isIos, isDark } = useKonstaTheme();
   return (
     <div
-      className={`p-1 flex items-center gap-1 ${
-        isIos
+      className={`p-1 flex items-center gap-1 ${isIos
           ? `rounded-xl ${isDark ? 'bg-zinc-800/90' : 'bg-zinc-200/80'}`
-          : `rounded-full border ${
-              isDark
-                ? 'bg-zinc-900 border-zinc-700'
-                : 'bg-zinc-100 border-zinc-300'
-            }`
-      } ${className}`}
+          : `rounded-full border ${isDark
+            ? 'bg-zinc-900 border-zinc-700'
+            : 'bg-zinc-100 border-zinc-300'
+          }`
+        } ${className}`}
     >
       {options.map((opt) => {
         const active = value === opt.value;
@@ -1210,10 +1343,8 @@ function KonstaSegmented({ options = [], value, onChange, className = '' }) {
             key={opt.value}
             type="button"
             onClick={() => onChange(opt.value)}
-            className={`k-touchable flex-1 py-1.5 px-2.5 text-xs font-bold flex items-center justify-center gap-1.5 transition-all ${
-              isIos ? 'rounded-lg' : 'rounded-full'
-            } ${
-              active
+            className={`k-touchable flex-1 py-1.5 px-2.5 text-xs font-bold flex items-center justify-center gap-1.5 transition-all ${isIos ? 'rounded-lg' : 'rounded-full'
+              } ${active
                 ? isIos
                   ? isDark
                     ? 'bg-zinc-600/90 text-white shadow-sm'
@@ -1224,7 +1355,7 @@ function KonstaSegmented({ options = [], value, onChange, className = '' }) {
                 : isDark
                   ? 'text-zinc-400 hover:text-zinc-200'
                   : 'text-zinc-600 hover:text-black'
-            }`}
+              }`}
           >
             {opt.label}
           </button>
@@ -1238,38 +1369,33 @@ function KonstaNavbar({ title, subtitle, left, right }) {
   const { isIos, isDark } = useKonstaTheme();
   return (
     <header
-      className={`shrink-0 sticky top-0 z-30 k-pt-safe px-3.5 pb-2.5 transition-colors ${
-        isIos
+      className={`shrink-0 sticky top-0 z-30 k-pt-safe px-3.5 pb-2.5 transition-colors ${isIos
           ? isDark
             ? 'bg-black/75 backdrop-blur-2xl k-hairline-b-dark'
             : 'bg-[#f2f2f7]/80 backdrop-blur-2xl k-hairline-b-light'
           : isDark
             ? 'bg-[#141218]/95 backdrop-blur-md border-b border-white/10'
             : 'bg-[#fef7ff]/95 backdrop-blur-md border-b border-zinc-200'
-      }`}
+        }`}
     >
       <div className="flex items-center justify-between gap-2 min-h-[42px]">
         <div className="flex items-center gap-2.5 min-w-0 flex-1">
           {left}
           <div className="min-w-0">
             <h2
-              className={`truncate leading-tight ${
-                isIos
-                  ? `text-[17px] font-bold tracking-tight ${
-                      isDark ? 'text-white' : 'text-black'
-                    }`
-                  : `text-[19px] font-medium ${
-                      isDark ? 'text-zinc-100' : 'text-zinc-900'
-                    }`
-              }`}
+              className={`truncate leading-tight ${isIos
+                  ? `text-[17px] font-bold tracking-tight ${isDark ? 'text-white' : 'text-black'
+                  }`
+                  : `text-[19px] font-medium ${isDark ? 'text-zinc-100' : 'text-zinc-900'
+                  }`
+                }`}
             >
               {title}
             </h2>
             {subtitle && (
               <p
-                className={`text-[11px] truncate ${
-                  isDark ? 'text-zinc-400' : 'text-zinc-500'
-                }`}
+                className={`text-[11px] truncate ${isDark ? 'text-zinc-400' : 'text-zinc-500'
+                  }`}
               >
                 {subtitle}
               </p>
@@ -1293,9 +1419,8 @@ function KonstaTabbar({ items = [], activeId, onSelect }) {
       >
         <nav
           aria-label="Navigasi Utama"
-          className={`pointer-events-auto mx-auto max-w-md rounded-full p-1.5 flex items-center justify-between gap-0.5 ${
-            isDark ? 'k-ios-glass-dark' : 'k-ios-glass-light'
-          }`}
+          className={`pointer-events-auto mx-auto max-w-md rounded-full p-1.5 flex items-center justify-between gap-0.5 ${isDark ? 'k-ios-glass-dark' : 'k-ios-glass-light'
+            }`}
         >
           {items.map((item) => {
             const Icon = item.icon;
@@ -1305,15 +1430,14 @@ function KonstaTabbar({ items = [], activeId, onSelect }) {
                 key={item.id}
                 type="button"
                 onClick={() => onSelect(item.id)}
-                className={`k-touchable relative flex-1 py-1.5 px-1 rounded-full flex flex-col items-center justify-center gap-0.5 min-w-0 transition-all ${
-                  active
+                className={`k-touchable relative flex-1 py-1.5 px-1 rounded-full flex flex-col items-center justify-center gap-0.5 min-w-0 transition-all ${active
                     ? isDark
                       ? 'bg-white/15 text-[#0a84ff]'
                       : 'bg-black/[0.06] text-[#007aff]'
                     : isDark
                       ? 'text-zinc-400 hover:text-zinc-200'
                       : 'text-zinc-600 hover:text-black'
-                }`}
+                  }`}
               >
                 <div className="relative">
                   <Icon
@@ -1327,9 +1451,8 @@ function KonstaTabbar({ items = [], activeId, onSelect }) {
                   )}
                 </div>
                 <span
-                  className={`text-[10px] leading-tight truncate max-w-full ${
-                    active ? 'font-bold' : 'font-medium'
-                  }`}
+                  className={`text-[10px] leading-tight truncate max-w-full ${active ? 'font-bold' : 'font-medium'
+                    }`}
                 >
                   {item.label}
                 </span>
@@ -1344,11 +1467,10 @@ function KonstaTabbar({ items = [], activeId, onSelect }) {
   return (
     <nav
       aria-label="Navigasi Utama"
-      className={`shrink-0 z-30 w-full px-1.5 pt-2 flex items-center justify-around border-t ${
-        isDark
+      className={`shrink-0 z-30 w-full px-1.5 pt-2 flex items-center justify-around border-t ${isDark
           ? 'bg-[#211f26] border-white/10 text-zinc-300'
           : 'bg-[#f3edf7] border-zinc-200 text-zinc-700'
-      }`}
+        }`}
       style={{ paddingBottom: 'max(10px, env(safe-area-inset-bottom))' }}
     >
       {items.map((item) => {
@@ -1362,13 +1484,12 @@ function KonstaTabbar({ items = [], activeId, onSelect }) {
             className="k-touchable flex-1 flex flex-col items-center justify-center gap-1 min-w-0 py-0.5"
           >
             <div
-              className={`relative px-4 py-1 rounded-full transition-colors ${
-                active
+              className={`relative px-4 py-1 rounded-full transition-colors ${active
                   ? isDark
                     ? 'bg-[#4f378b] text-[#eaddff]'
                     : 'bg-[#eaddff] text-[#21005d]'
                   : 'text-current opacity-80'
-              }`}
+                }`}
             >
               <Icon
                 className="w-[20px] h-[20px]"
@@ -1381,13 +1502,12 @@ function KonstaTabbar({ items = [], activeId, onSelect }) {
               )}
             </div>
             <span
-              className={`text-[11px] leading-tight truncate max-w-full ${
-                active
+              className={`text-[11px] leading-tight truncate max-w-full ${active
                   ? isDark
                     ? 'font-bold text-white'
                     : 'font-bold text-[#1d1b20]'
                   : 'font-medium opacity-80'
-              }`}
+                }`}
             >
               {item.label}
             </span>
@@ -1411,34 +1531,29 @@ function KonstaSheet({ opened, onClose, title, subtitle, children }) {
       <div
         role="dialog"
         aria-modal="true"
-        className={`relative w-full max-h-[88dvh] flex flex-col overflow-hidden shadow-2xl k-sheet-animate ${
-          isIos
-            ? `rounded-t-[28px] ${
-                isDark
-                  ? 'bg-[#1c1c1e] text-white border-t border-white/15'
-                  : 'bg-[#f2f2f7] text-black border-t border-black/10'
-              }`
-            : `rounded-t-[28px] ${
-                isDark
-                  ? 'bg-[#1d1b20] text-[#e6e0e9]'
-                  : 'bg-[#f7f2fa] text-[#1d1b20]'
-              }`
-        }`}
+        className={`relative w-full max-h-[88dvh] flex flex-col overflow-hidden shadow-2xl k-sheet-animate ${isIos
+            ? `rounded-t-[28px] ${isDark
+              ? 'bg-[#1c1c1e] text-white border-t border-white/15'
+              : 'bg-[#f2f2f7] text-black border-t border-black/10'
+            }`
+            : `rounded-t-[28px] ${isDark
+              ? 'bg-[#1d1b20] text-[#e6e0e9]'
+              : 'bg-[#f7f2fa] text-[#1d1b20]'
+            }`
+          }`}
         style={{ paddingBottom: 'max(14px, env(safe-area-inset-bottom))' }}
       >
         <div className="pt-2.5 pb-1 flex justify-center shrink-0">
           <div
-            className={`w-10 h-1 rounded-full ${
-              isDark ? 'bg-white/25' : 'bg-black/20'
-            }`}
+            className={`w-10 h-1 rounded-full ${isDark ? 'bg-white/25' : 'bg-black/20'
+              }`}
           />
         </div>
 
         {(title || subtitle) && (
           <div
-            className={`px-5 pb-3 pt-1 flex items-center justify-between gap-3 shrink-0 ${
-              isDark ? 'k-hairline-b-dark' : 'k-hairline-b-light'
-            }`}
+            className={`px-5 pb-3 pt-1 flex items-center justify-between gap-3 shrink-0 ${isDark ? 'k-hairline-b-dark' : 'k-hairline-b-light'
+              }`}
           >
             <div className="min-w-0">
               {title && (
@@ -1446,9 +1561,8 @@ function KonstaSheet({ opened, onClose, title, subtitle, children }) {
               )}
               {subtitle && (
                 <p
-                  className={`text-xs truncate ${
-                    isDark ? 'text-zinc-400' : 'text-zinc-500'
-                  }`}
+                  className={`text-xs truncate ${isDark ? 'text-zinc-400' : 'text-zinc-500'
+                    }`}
                 >
                   {subtitle}
                 </p>
@@ -1457,11 +1571,10 @@ function KonstaSheet({ opened, onClose, title, subtitle, children }) {
             <button
               type="button"
               onClick={onClose}
-              className={`k-touchable w-8 h-8 rounded-full flex items-center justify-center shrink-0 ${
-                isDark
+              className={`k-touchable w-8 h-8 rounded-full flex items-center justify-center shrink-0 ${isDark
                   ? 'bg-zinc-800 text-zinc-300'
                   : 'bg-zinc-200 text-zinc-700'
-              }`}
+                }`}
             >
               <X className="w-4 h-4" />
             </button>
@@ -1480,19 +1593,16 @@ function KonstaList({ children, className = '' }) {
   const { isIos, isDark } = useKonstaTheme();
   return (
     <div
-      className={`overflow-hidden ${
-        isIos
-          ? `rounded-2xl ${
-              isDark
-                ? 'bg-[#2c2c2e] divide-y divide-white/10'
-                : 'bg-white divide-y divide-zinc-200/80'
-            }`
-          : `rounded-2xl border ${
-              isDark
-                ? 'bg-[#2b2930] border-white/10 divide-y divide-white/10'
-                : 'bg-white border-zinc-200 divide-y divide-zinc-100'
-            }`
-      } ${className}`}
+      className={`overflow-hidden ${isIos
+          ? `rounded-2xl ${isDark
+            ? 'bg-[#2c2c2e] divide-y divide-white/10'
+            : 'bg-white divide-y divide-zinc-200/80'
+          }`
+          : `rounded-2xl border ${isDark
+            ? 'bg-[#2b2930] border-white/10 divide-y divide-white/10'
+            : 'bg-white border-zinc-200 divide-y divide-zinc-100'
+          }`
+        } ${className}`}
     >
       {children}
     </div>
@@ -1515,32 +1625,28 @@ function KonstaListItem({
     <button
       type="button"
       onClick={onClick}
-      className={`k-touchable w-full px-3.5 py-3 flex items-center justify-between gap-3 text-left transition-colors ${
-        active
+      className={`k-touchable w-full px-3.5 py-3 flex items-center justify-between gap-3 text-left transition-colors ${active
           ? isDark
             ? 'bg-indigo-500/20'
             : 'bg-indigo-50'
           : isDark
             ? 'hover:bg-white/[0.04]'
             : 'hover:bg-black/[0.03]'
-      }`}
+        }`}
     >
       <div className="flex items-center gap-3 min-w-0">
         {Icon && (
           <div
-            className={`w-8 h-8 ${
-              isIos ? 'rounded-lg' : 'rounded-full'
-            } flex items-center justify-center text-white shrink-0 ${
-              danger ? 'bg-rose-600' : iconBg
-            }`}
+            className={`w-8 h-8 ${isIos ? 'rounded-lg' : 'rounded-full'
+              } flex items-center justify-center text-white shrink-0 ${danger ? 'bg-rose-600' : iconBg
+              }`}
           >
             <Icon className="w-4 h-4" />
           </div>
         )}
         <div className="min-w-0">
           <p
-            className={`text-sm font-semibold truncate ${
-              danger
+            className={`text-sm font-semibold truncate ${danger
                 ? 'text-rose-500'
                 : active
                   ? isDark
@@ -1549,15 +1655,14 @@ function KonstaListItem({
                   : isDark
                     ? 'text-white'
                     : 'text-zinc-900'
-            }`}
+              }`}
           >
             {title}
           </p>
           {subtitle && (
             <p
-              className={`text-[11px] truncate ${
-                isDark ? 'text-zinc-400' : 'text-zinc-500'
-              }`}
+              className={`text-[11px] truncate ${isDark ? 'text-zinc-400' : 'text-zinc-500'
+                }`}
             >
               {subtitle}
             </p>
@@ -1592,11 +1697,10 @@ function KonstaNotificationBanner({ message, onClose }) {
       >
         <div
           onClick={onClose}
-          className={`pointer-events-auto mx-auto max-w-md rounded-2xl p-3 flex items-center gap-3 cursor-pointer k-banner-animate ${
-            isDark
+          className={`pointer-events-auto mx-auto max-w-md rounded-2xl p-3 flex items-center gap-3 cursor-pointer k-banner-animate ${isDark
               ? 'k-ios-glass-dark text-white border border-white/15'
               : 'k-ios-glass-light text-black border border-black/10'
-          }`}
+            }`}
         >
           <div className="w-8 h-8 rounded-lg bg-emerald-500 flex items-center justify-center text-white shrink-0">
             <CheckCircle className="w-4 h-4" />
@@ -1621,9 +1725,8 @@ function KonstaNotificationBanner({ message, onClose }) {
     <div className="fixed bottom-20 left-3 right-3 z-[60] flex justify-center pointer-events-none">
       <div
         onClick={onClose}
-        className={`pointer-events-auto max-w-md w-full rounded-xl px-4 py-3 shadow-xl flex items-center gap-2.5 text-xs font-medium cursor-pointer k-fade-animate ${
-          isDark ? 'bg-[#e6e0e9] text-[#322f35]' : 'bg-[#322f35] text-[#f5eff7]'
-        }`}
+        className={`pointer-events-auto max-w-md w-full rounded-xl px-4 py-3 shadow-xl flex items-center gap-2.5 text-xs font-medium cursor-pointer k-fade-animate ${isDark ? 'bg-[#e6e0e9] text-[#322f35]' : 'bg-[#322f35] text-[#f5eff7]'
+          }`}
       >
         <CheckCircle className="w-4 h-4 text-emerald-500 shrink-0" />
         <span className="flex-1 leading-snug">{message}</span>
@@ -2281,13 +2384,13 @@ class FellowshipEvent {
       posterUrl && posterUrl.trim()
         ? posterUrl.trim()
         : generatePosterSvgDataUrl({
-            title: this.title,
-            eventDate: formatDateID(this.eventDate),
-            eventTime: this.eventTime,
-            location: this.location,
-            divisionName: this.divisionName,
-            themeId: this.posterTheme
-          });
+          title: this.title,
+          eventDate: formatDateID(this.eventDate),
+          eventTime: this.eventTime,
+          location: this.location,
+          divisionName: this.divisionName,
+          themeId: this.posterTheme
+        });
     this.comments = normalizeFirestoreArray(comments).map((c) =>
       c instanceof EventComment ? c : new EventComment(c)
     );
@@ -2334,13 +2437,13 @@ class FellowshipEvent {
         posterUrl && posterUrl.trim()
           ? posterUrl.trim()
           : generatePosterSvgDataUrl({
-              title: this.title,
-              eventDate: formatDateID(this.eventDate),
-              eventTime: this.eventTime,
-              location: this.location,
-              divisionName: this.divisionName,
-              themeId: this.posterTheme
-            });
+            title: this.title,
+            eventDate: formatDateID(this.eventDate),
+            eventTime: this.eventTime,
+            location: this.location,
+            divisionName: this.divisionName,
+            themeId: this.posterTheme
+          });
     }
     this.updatedAt = new Date().toISOString();
     return this;
@@ -3497,9 +3600,8 @@ class FellowshipManager {
       message: isApproved
         ? `Pengajuan perubahan pembimbing Anda ke ${newMentorLabel} telah disetujui oleh ${validator.fullName}.`
         : `Pengajuan perubahan pembimbing Anda belum disetujui oleh ${validator.fullName}.`,
-      emailBody: `Shalom ${member.fullName},\n\nPengajuan perubahan pembimbing Anda telah diproses oleh ${validator.fullName} dengan status: ${
-        isApproved ? 'DISETUJUI' : 'DITOLAK'
-      }.\n• Pembimbing Baru: ${newMentorLabel}\n• Catatan: ${reviewNotes || '-'}\n\nSalam kasih,\nSekretariat YehezkielHub`
+      emailBody: `Shalom ${member.fullName},\n\nPengajuan perubahan pembimbing Anda telah diproses oleh ${validator.fullName} dengan status: ${isApproved ? 'DISETUJUI' : 'DITOLAK'
+        }.\n• Pembimbing Baru: ${newMentorLabel}\n• Catatan: ${reviewNotes || '-'}\n\nSalam kasih,\nSekretariat YehezkielHub`
     });
 
     this.notifications = [notif, ...this.notifications];
@@ -3942,9 +4044,8 @@ class FellowshipManager {
       message: grantAccess
         ? `Leader ${actor.fullName} telah memberikan hak akses penuh Modul Event/Acara kepada Anda.`
         : `Leader ${actor.fullName} telah mencabut hak akses Modul Event/Acara dari akun Anda.`,
-      emailBody: `Shalom ${target.fullName},\n\nStatus akses Modul Manajemen Event/Acara untuk jabatan Anda (${target.getRoleBadgeInfo().label}) telah diperbarui oleh Leader ${actor.fullName} menjadi: ${
-        grantAccess ? 'AKTIF (DIBERIKAN)' : 'NONAKTIF (DICABUT)'
-      }.`
+      emailBody: `Shalom ${target.fullName},\n\nStatus akses Modul Manajemen Event/Acara untuk jabatan Anda (${target.getRoleBadgeInfo().label}) telah diperbarui oleh Leader ${actor.fullName} menjadi: ${grantAccess ? 'AKTIF (DIBERIKAN)' : 'NONAKTIF (DICABUT)'
+        }.`
     });
     this.notifications = [notif, ...this.notifications];
     this.recordApiLog(
@@ -4618,11 +4719,10 @@ function AcademicStatusBadge({ member }) {
   const isAlumni = member.academicStatus === ACADEMIC_STATUS.ALUMNI;
   return (
     <span
-      className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[11px] font-semibold border ${
-        isAlumni
+      className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[11px] font-semibold border ${isAlumni
           ? 'bg-amber-500/15 text-amber-300 border-amber-500/30'
           : 'bg-sky-500/15 text-sky-300 border-sky-500/30'
-      }`}
+        }`}
     >
       <GraduationCap className="w-3 h-3" />
       <span>{member.academicStatus || ACADEMIC_STATUS.MAHASISWA_AKTIF}</span>
@@ -4654,11 +4754,10 @@ function EventStatusBadge({ event }) {
   const isUpcoming = status === EVENT_STATUS.AKAN_DATANG;
   return (
     <span
-      className={`inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-extrabold border shadow-sm ${
-        isUpcoming
+      className={`inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-extrabold border shadow-sm ${isUpcoming
           ? 'bg-emerald-500 text-zinc-950 border-emerald-400'
           : 'bg-zinc-800/90 text-zinc-300 border-zinc-600'
-      }`}
+        }`}
     >
       {isUpcoming ? (
         <Sparkles className="w-3.5 h-3.5" />
@@ -4700,9 +4799,8 @@ function FirebaseDiagnosticsCard({
 
   return (
     <div
-      className={`${
-        compact ? 'p-3 rounded-2xl' : 'p-4 rounded-2xl'
-      } bg-zinc-950 border border-zinc-800 text-[11px] space-y-2 text-zinc-300`}
+      className={`${compact ? 'p-3 rounded-2xl' : 'p-4 rounded-2xl'
+        } bg-zinc-950 border border-zinc-800 text-[11px] space-y-2 text-zinc-300`}
     >
       <div className="flex items-center justify-between gap-2">
         <span className="font-extrabold text-indigo-400 inline-flex items-center gap-1.5">
@@ -4952,50 +5050,45 @@ function AuthPortalView({
     }
   };
 
-  const inputRowClass = `w-full px-3.5 py-3 text-sm bg-transparent focus:outline-none ${
-    isDark
+  const inputRowClass = `w-full px-3.5 py-3 text-sm bg-transparent focus:outline-none ${isDark
       ? 'text-white placeholder-zinc-500'
       : 'text-black placeholder-zinc-400'
-  }`;
+    }`;
 
   return (
     <div
-      className={`min-h-[100dvh] w-full flex items-center justify-center p-0 md:p-6 transition-colors ${
-        isDark ? 'bg-[#09090b]' : 'bg-zinc-200/70'
-      }`}
+      className={`min-h-[100dvh] w-full flex items-center justify-center p-0 md:p-6 transition-colors ${isDark ? 'bg-[#09090b]' : 'bg-zinc-200/70'
+        }`}
     >
       <div
-        className={`w-full md:max-w-[430px] min-h-[100dvh] md:min-h-[820px] md:max-h-[92vh] md:rounded-[40px] md:shadow-2xl md:border ${
-          isDark
+        className={`w-full md:max-w-[430px] min-h-[100dvh] md:min-h-[820px] md:max-h-[92vh] md:rounded-[40px] md:shadow-2xl md:border ${isDark
             ? 'k-app-canvas md:border-white/15 bg-black text-white'
             : 'k-app-canvas md:border-black/10 bg-[#f2f2f7] text-black'
-        } flex flex-col overflow-hidden`}
+          } flex flex-col overflow-hidden`}
       >
         <div className="k-pt-safe px-4 pb-2 flex items-center justify-between gap-2">
           <div className="inline-flex items-center gap-1 p-1 rounded-full bg-zinc-500/15">
             <button
               type="button"
               onClick={() => setTheme('ios')}
-              className={`k-touchable px-2.5 py-1 rounded-full text-[10px] font-extrabold ${
-                isIos
+              className={`k-touchable px-2.5 py-1 rounded-full text-[10px] font-extrabold ${isIos
                   ? isDark
                     ? 'bg-zinc-700 text-white'
                     : 'bg-white text-black shadow-sm'
                   : 'opacity-60'
-              }`}
+                }`}
             >
               iOS
             </button>
             <button
               type="button"
               onClick={() => setTheme('material')}
-              className={`k-touchable px-2.5 py-1 rounded-full text-[10px] font-extrabold ${
-                !isIos
+              className={`k-touchable px-2.5 py-1 rounded-full text-[10px] font-extrabold ${!isIos
                   ? isDark
                     ? 'bg-indigo-600 text-white'
                     : 'bg-indigo-600 text-white shadow-sm'
                   : 'opacity-60'
-              }`}
+                }`}
             >
               Android
             </button>
@@ -5003,11 +5096,10 @@ function AuthPortalView({
           <button
             type="button"
             onClick={() => setMode(isDark ? 'light' : 'dark')}
-            className={`k-touchable w-8 h-8 rounded-full flex items-center justify-center ${
-              isDark
+            className={`k-touchable w-8 h-8 rounded-full flex items-center justify-center ${isDark
                 ? 'bg-zinc-800 text-amber-300'
                 : 'bg-white text-indigo-600 shadow-sm'
-            }`}
+              }`}
             title="Ganti Dark / Light Mode"
           >
             {isDark ? (
@@ -5026,9 +5118,8 @@ function AuthPortalView({
                 YehezkielHub
               </h1>
               <p
-                className={`text-xs mt-0.5 ${
-                  isDark ? 'text-zinc-400' : 'text-zinc-500'
-                }`}
+                className={`text-xs mt-0.5 ${isDark ? 'text-zinc-400' : 'text-zinc-500'
+                  }`}
               >
                 Yehezkiel Ministry 1997 • Portal Anggota & Pemuridan
               </p>
@@ -5059,9 +5150,8 @@ function AuthPortalView({
               <KonstaList>
                 <div className="px-3.5 pt-2.5 pb-1">
                   <label
-                    className={`block text-[10px] font-bold uppercase tracking-wider ${
-                      isDark ? 'text-zinc-400' : 'text-zinc-500'
-                    }`}
+                    className={`block text-[10px] font-bold uppercase tracking-wider ${isDark ? 'text-zinc-400' : 'text-zinc-500'
+                      }`}
                   >
                     Username atau Email
                   </label>
@@ -5076,9 +5166,8 @@ function AuthPortalView({
                 </div>
                 <div className="px-3.5 pt-2.5 pb-1 relative">
                   <label
-                    className={`block text-[10px] font-bold uppercase tracking-wider ${
-                      isDark ? 'text-zinc-400' : 'text-zinc-500'
-                    }`}
+                    className={`block text-[10px] font-bold uppercase tracking-wider ${isDark ? 'text-zinc-400' : 'text-zinc-500'
+                      }`}
                   >
                     Password
                   </label>
@@ -5108,11 +5197,10 @@ function AuthPortalView({
 
               <button
                 type="submit"
-                className={`k-touchable w-full py-3.5 font-extrabold text-sm flex items-center justify-center gap-2 text-white shadow-lg ${
-                  isIos
+                className={`k-touchable w-full py-3.5 font-extrabold text-sm flex items-center justify-center gap-2 text-white shadow-lg ${isIos
                     ? 'rounded-2xl bg-[#007aff] hover:bg-[#0071e3] shadow-[#007aff]/25'
                     : 'rounded-full bg-[#6750a4] hover:bg-[#5a4494] shadow-[#6750a4]/25'
-                }`}
+                  }`}
               >
                 <LogIn className="w-4 h-4" />
                 Masuk ke YehezkielHub
@@ -5259,9 +5347,8 @@ function AuthPortalView({
 
               <button
                 type="submit"
-                className={`k-touchable w-full py-3.5 font-extrabold text-sm flex items-center justify-center gap-2 text-zinc-950 shadow-lg ${
-                  isIos ? 'rounded-2xl bg-emerald-400' : 'rounded-full bg-emerald-400'
-                }`}
+                className={`k-touchable w-full py-3.5 font-extrabold text-sm flex items-center justify-center gap-2 text-zinc-950 shadow-lg ${isIos ? 'rounded-2xl bg-emerald-400' : 'rounded-full bg-emerald-400'
+                  }`}
               >
                 <UserPlus className="w-4 h-4" />
                 Kirim Pendaftaran Anggota
@@ -5362,14 +5449,14 @@ function OverviewDashboardView({
       : []),
     ...(currentUser.canValidate()
       ? [
-          {
-            id: 'validation',
-            label: 'Validasi',
-            icon: ShieldCheck,
-            bg: 'bg-sky-500',
-            badge: pendingMembers.length + pendingMentorRequests.length
-          }
-        ]
+        {
+          id: 'validation',
+          label: 'Validasi',
+          icon: ShieldCheck,
+          bg: 'bg-sky-500',
+          badge: pendingMembers.length + pendingMentorRequests.length
+        }
+      ]
       : []),
     { id: 'profile', label: 'Profil', icon: Edit3, bg: 'bg-zinc-600' }
   ];
@@ -5415,11 +5502,10 @@ function OverviewDashboardView({
       {pushStatus.permission !== 'granted' && (
         <div
           onClick={() => onNavigate('notifications')}
-          className={`k-touchable cursor-pointer rounded-2xl p-3.5 border flex items-center justify-between gap-3 k-keep-row ${
-            isDark
+          className={`k-touchable cursor-pointer rounded-2xl p-3.5 border flex items-center justify-between gap-3 k-keep-row ${isDark
               ? 'bg-indigo-950/50 border-indigo-500/40'
               : 'bg-indigo-50 border-indigo-200'
-          }`}
+            }`}
         >
           <div className="flex items-center gap-3 min-w-0">
             <div className="w-9 h-9 rounded-xl bg-indigo-600 flex items-center justify-center text-white shrink-0">
@@ -5450,14 +5536,12 @@ function OverviewDashboardView({
                 key={act.id}
                 type="button"
                 onClick={() => onNavigate(act.id)}
-                className={`k-touchable relative p-2.5 flex flex-col items-center justify-center gap-1.5 bg-zinc-900 border border-zinc-800 ${
-                  isIos ? 'rounded-2xl' : 'rounded-xl'
-                }`}
+                className={`k-touchable relative p-2.5 flex flex-col items-center justify-center gap-1.5 bg-zinc-900 border border-zinc-800 ${isIos ? 'rounded-2xl' : 'rounded-xl'
+                  }`}
               >
                 <div
-                  className={`relative w-10 h-10 ${
-                    isIos ? 'rounded-xl' : 'rounded-full'
-                  } ${act.bg} flex items-center justify-center text-white shadow-sm`}
+                  className={`relative w-10 h-10 ${isIos ? 'rounded-xl' : 'rounded-full'
+                    } ${act.bg} flex items-center justify-center text-white shadow-sm`}
                 >
                   <Icon className="w-5 h-5" />
                   {act.badge > 0 && (
@@ -5572,17 +5656,15 @@ function OverviewDashboardView({
                 return (
                   <div
                     key={item.member.id}
-                    className={`shrink-0 w-36 p-3 rounded-2xl border flex flex-col gap-1.5 ${
-                      isToday
+                    className={`shrink-0 w-36 p-3 rounded-2xl border flex flex-col gap-1.5 ${isToday
                         ? 'bg-amber-400/20 border-amber-400'
                         : 'bg-zinc-950 border-zinc-800'
-                    }`}
+                      }`}
                   >
                     <div className="flex items-center justify-between k-keep-row">
                       <span
-                        className={`text-sm font-black ${
-                          isToday ? 'text-amber-400' : 'text-indigo-400'
-                        }`}
+                        className={`text-sm font-black ${isToday ? 'text-amber-400' : 'text-indigo-400'
+                          }`}
                       >
                         {String(item.birthDay).padStart(2, '0')}{' '}
                         {MONTH_NAMES_ID[item.birthMonth - 1].slice(0, 3)}
@@ -5625,11 +5707,10 @@ function OverviewDashboardView({
               return (
                 <div
                   key={b.book}
-                  className={`p-2.5 rounded-xl border text-center ${
-                    active
+                  className={`p-2.5 rounded-xl border text-center ${active
                       ? 'bg-emerald-500/15 border-emerald-500/40'
                       : 'bg-zinc-950 border-zinc-800 opacity-70'
-                  }`}
+                    }`}
                 >
                   <div className="flex items-center justify-center gap-1">
                     <span className="text-xs font-extrabold">{b.book}</span>
@@ -5745,11 +5826,10 @@ function OverviewDashboardView({
                           );
                           if (onToast) onToast(`RSVP "${ev.title}" tercatat!`);
                         }}
-                        className={`k-touchable flex-1 py-2 rounded-xl text-[11px] font-bold ${
-                          myAtt?.status === 'RSVP'
+                        className={`k-touchable flex-1 py-2 rounded-xl text-[11px] font-bold ${myAtt?.status === 'RSVP'
                             ? 'bg-indigo-600 text-white'
                             : 'bg-zinc-800 text-zinc-200'
-                        }`}
+                          }`}
                       >
                         RSVP ({rsvpCount})
                       </button>
@@ -5764,11 +5844,10 @@ function OverviewDashboardView({
                           if (onToast)
                             onToast(`Check-In "${ev.title}" berhasil!`);
                         }}
-                        className={`k-touchable flex-1 py-2 rounded-xl text-[11px] font-extrabold inline-flex items-center justify-center gap-1 ${
-                          myAtt?.status === 'HADIR'
+                        className={`k-touchable flex-1 py-2 rounded-xl text-[11px] font-extrabold inline-flex items-center justify-center gap-1 ${myAtt?.status === 'HADIR'
                             ? 'bg-emerald-500 text-zinc-950'
                             : 'bg-emerald-500/20 text-emerald-400 border border-emerald-500/30'
-                        }`}
+                          }`}
                       >
                         <UserCheck className="w-3.5 h-3.5" />
                         Hadir ({hadirCount})
@@ -6018,11 +6097,10 @@ function EventManagementView({
               {coordinators.map((c) => (
                 <div
                   key={c.id}
-                  className={`p-4 rounded-2xl border flex flex-col justify-between gap-3 ${
-                    c.hasEventAccess
+                  className={`p-4 rounded-2xl border flex flex-col justify-between gap-3 ${c.hasEventAccess
                       ? 'bg-emerald-950/30 border-emerald-500/40'
                       : 'bg-zinc-950 border-zinc-800'
-                  }`}
+                    }`}
                 >
                   <div>
                     <span className="text-[10px] font-mono font-bold text-indigo-400">
@@ -6046,11 +6124,10 @@ function EventManagementView({
                         );
                         onAccessChanged(res, !c.hasEventAccess);
                       }}
-                      className={`flex-1 py-2 px-3 rounded-xl text-xs font-extrabold transition-colors ${
-                        c.hasEventAccess
+                      className={`flex-1 py-2 px-3 rounded-xl text-xs font-extrabold transition-colors ${c.hasEventAccess
                           ? 'bg-rose-600 hover:bg-rose-500 text-white'
                           : 'bg-emerald-500 hover:bg-emerald-400 text-zinc-950'
-                      }`}
+                        }`}
                     >
                       {c.hasEventAccess ? 'Cabut Akses' : 'Beri Akses Acara'}
                     </button>
@@ -6602,13 +6679,12 @@ function DiscipleshipReportView({ manager, currentUser, onReportCreated }) {
                     </span>
                   </div>
                   <span
-                    className={`px-2.5 py-1 rounded-full text-[10px] font-black ${
-                      health.level === 'GREEN'
+                    className={`px-2.5 py-1 rounded-full text-[10px] font-black ${health.level === 'GREEN'
                         ? 'bg-emerald-500 text-zinc-950'
                         : health.level === 'YELLOW'
                           ? 'bg-amber-400 text-zinc-950'
                           : 'bg-rose-500 text-white'
-                    }`}
+                      }`}
                   >
                     {health.level === 'GREEN'
                       ? 'AKTIF'
@@ -6675,11 +6751,10 @@ function DiscipleshipReportView({ manager, currentUser, onReportCreated }) {
                       onClick={() =>
                         setForm({ ...form, materialCategory: opt })
                       }
-                      className={`py-2 px-2 rounded-xl text-xs font-extrabold border transition-colors ${
-                        form.materialCategory === opt
+                      className={`py-2 px-2 rounded-xl text-xs font-extrabold border transition-colors ${form.materialCategory === opt
                           ? 'bg-indigo-600 text-white border-indigo-500'
                           : 'bg-zinc-950 text-zinc-300 border-zinc-800 hover:bg-zinc-800'
-                      }`}
+                        }`}
                     >
                       {opt}
                     </button>
@@ -6719,11 +6794,10 @@ function DiscipleshipReportView({ manager, currentUser, onReportCreated }) {
                       <label
                         key={mentee.id}
                         onClick={() => toggleAttendee(mentee.id)}
-                        className={`p-3 rounded-2xl border flex items-center justify-between cursor-pointer text-xs transition-colors ${
-                          checked
+                        className={`p-3 rounded-2xl border flex items-center justify-between cursor-pointer text-xs transition-colors ${checked
                             ? 'bg-emerald-950/40 border-emerald-500/50 text-emerald-200 font-bold'
                             : 'bg-zinc-950 border-zinc-800 text-zinc-400'
-                        }`}
+                          }`}
                       >
                         <div>
                           <p className="text-zinc-100">{mentee.fullName}</p>
@@ -6734,7 +6808,7 @@ function DiscipleshipReportView({ manager, currentUser, onReportCreated }) {
                         <input
                           type="checkbox"
                           checked={checked}
-                          onChange={() => {}}
+                          onChange={() => { }}
                           className="w-4 h-4 accent-emerald-500"
                         />
                       </label>
@@ -7304,11 +7378,10 @@ function MemberDirectoryView({
               <div
                 key={m.id}
                 onClick={() => setSelectedMemberId(m.id)}
-                className={`p-4 rounded-2xl border cursor-pointer transition-all space-y-2.5 ${
-                  isSelected
+                className={`p-4 rounded-2xl border cursor-pointer transition-all space-y-2.5 ${isSelected
                     ? 'bg-zinc-900 border-indigo-500 shadow-lg shadow-indigo-500/10'
                     : 'bg-zinc-900/70 border-zinc-800 hover:border-zinc-700'
-                }`}
+                  }`}
               >
                 <div className="flex items-start justify-between gap-2">
                   <div>
@@ -7491,33 +7564,33 @@ function MemberDirectoryView({
                   {(selectedMember.committeeRole ===
                     COMMITTEE_ROLES.KOORD_DIVISI ||
                     selectedMember.committeeRole ===
-                      COMMITTEE_ROLES.ANGGOTA_DIVISI) && (
-                    <select
-                      value={selectedMember.divisionName}
-                      onChange={(e) => {
-                        manager.assignCommitteeRole(
-                          currentUser.id,
-                          selectedMember.id,
-                          selectedMember.committeeRole,
-                          e.target.value
-                        );
-                        onToast(`Divisi ${selectedMember.fullName} diperbarui.`);
-                      }}
-                      className={inputClass}
-                    >
-                      {divisions.length === 0 ? (
-                        <option value="">
-                          Belum ada divisi (Buat di Manajemen Divisi)
-                        </option>
-                      ) : (
-                        divisions.map((d) => (
-                          <option key={d.id} value={d.name}>
-                            Divisi {d.name}
+                    COMMITTEE_ROLES.ANGGOTA_DIVISI) && (
+                      <select
+                        value={selectedMember.divisionName}
+                        onChange={(e) => {
+                          manager.assignCommitteeRole(
+                            currentUser.id,
+                            selectedMember.id,
+                            selectedMember.committeeRole,
+                            e.target.value
+                          );
+                          onToast(`Divisi ${selectedMember.fullName} diperbarui.`);
+                        }}
+                        className={inputClass}
+                      >
+                        {divisions.length === 0 ? (
+                          <option value="">
+                            Belum ada divisi (Buat di Manajemen Divisi)
                           </option>
-                        ))
-                      )}
-                    </select>
-                  )}
+                        ) : (
+                          divisions.map((d) => (
+                            <option key={d.id} value={d.name}>
+                              Divisi {d.name}
+                            </option>
+                          ))
+                        )}
+                      </select>
+                    )}
                 </div>
               </div>
             )}
@@ -7741,11 +7814,10 @@ function PrayerWallView({ manager, currentUser, onToast }) {
               return (
                 <div
                   key={p.id}
-                  className={`p-5 rounded-3xl border space-y-3 text-xs ${
-                    p.isAnswered
+                  className={`p-5 rounded-3xl border space-y-3 text-xs ${p.isAnswered
                       ? 'bg-emerald-950/20 border-emerald-500/40'
                       : 'bg-zinc-900 border-zinc-800'
-                  }`}
+                    }`}
                 >
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <div className="flex items-center gap-2">
@@ -7787,11 +7859,10 @@ function PrayerWallView({ manager, currentUser, onToast }) {
                       onClick={() =>
                         manager.togglePrayerSupport(currentUser.id, p.id)
                       }
-                      className={`px-3.5 py-2 rounded-xl font-extrabold inline-flex items-center gap-1.5 transition-colors ${
-                        supported
+                      className={`px-3.5 py-2 rounded-xl font-extrabold inline-flex items-center gap-1.5 transition-colors ${supported
                           ? 'bg-rose-600 text-white'
                           : 'bg-zinc-800 hover:bg-zinc-700 text-zinc-200'
-                      }`}
+                        }`}
                     >
                       <span>
                         🙏 Saya Ikut Mendoakan ({p.supporterIds.length})
@@ -7863,8 +7934,8 @@ function FinanceManagementView({
   });
   const [selectedTreasurerId, setSelectedTreasurerId] = useState(
     currentTreasurer?.id ||
-      approvedMembers.find((m) => !m.isLeader())?.id ||
-      ''
+    approvedMembers.find((m) => !m.isLeader())?.id ||
+    ''
   );
 
   const inputClass =
@@ -7996,11 +8067,10 @@ function FinanceManagementView({
                 onClick={() =>
                   setForm({ ...form, type: FINANCE_TYPES.INCOME })
                 }
-                className={`py-2.5 rounded-xl font-extrabold border ${
-                  form.type === FINANCE_TYPES.INCOME
+                className={`py-2.5 rounded-xl font-extrabold border ${form.type === FINANCE_TYPES.INCOME
                     ? 'bg-emerald-500 text-zinc-950 border-emerald-400'
                     : 'bg-zinc-950 text-zinc-400 border-zinc-800'
-                }`}
+                  }`}
               >
                 + Pemasukan
               </button>
@@ -8009,11 +8079,10 @@ function FinanceManagementView({
                 onClick={() =>
                   setForm({ ...form, type: FINANCE_TYPES.EXPENSE })
                 }
-                className={`py-2.5 rounded-xl font-extrabold border ${
-                  form.type === FINANCE_TYPES.EXPENSE
+                className={`py-2.5 rounded-xl font-extrabold border ${form.type === FINANCE_TYPES.EXPENSE
                     ? 'bg-rose-600 text-white border-rose-500'
                     : 'bg-zinc-950 text-zinc-400 border-zinc-800'
-                }`}
+                  }`}
               >
                 - Pengeluaran
               </button>
@@ -8104,9 +8173,8 @@ function FinanceManagementView({
         )}
 
         <div
-          className={`${
-            canManage ? 'lg:col-span-7' : 'lg:col-span-12'
-          } bg-zinc-900 rounded-3xl border border-zinc-800 p-6 space-y-3 text-xs`}
+          className={`${canManage ? 'lg:col-span-7' : 'lg:col-span-12'
+            } bg-zinc-900 rounded-3xl border border-zinc-800 p-6 space-y-3 text-xs`}
         >
           <h2 className="text-base font-extrabold text-white">
             Buku Kas & Riwayat Transaksi ({summary.transactions.length})
@@ -8125,11 +8193,10 @@ function FinanceManagementView({
                     <div className="space-y-0.5">
                       <div className="flex items-center gap-2">
                         <span
-                          className={`px-2 py-0.5 rounded-md text-[10px] font-extrabold ${
-                            isIncome
+                          className={`px-2 py-0.5 rounded-md text-[10px] font-extrabold ${isIncome
                               ? 'bg-emerald-500/20 text-emerald-300'
                               : 'bg-rose-500/20 text-rose-300'
-                          }`}
+                            }`}
                         >
                           {t.type}
                         </span>
@@ -8146,9 +8213,8 @@ function FinanceManagementView({
                     </div>
                     <div className="flex items-center gap-2 shrink-0">
                       <span
-                        className={`text-sm font-black ${
-                          isIncome ? 'text-emerald-400' : 'text-rose-400'
-                        }`}
+                        className={`text-sm font-black ${isIncome ? 'text-emerald-400' : 'text-rose-400'
+                          }`}
                       >
                         {isIncome ? '+' : '-'} {formatRupiah(t.amount)}
                       </span>
@@ -8609,13 +8675,12 @@ function NotificationCenterView({ manager, currentUser, onToast }) {
                   Mobile & Desktop Web Push Notification
                 </span>
                 <span
-                  className={`px-2.5 py-0.5 rounded-full text-[10px] font-extrabold ${
-                    pushStatus.permission === 'granted'
+                  className={`px-2.5 py-0.5 rounded-full text-[10px] font-extrabold ${pushStatus.permission === 'granted'
                       ? 'bg-emerald-500 text-zinc-950'
                       : pushStatus.permission === 'denied'
                         ? 'bg-rose-500 text-white'
                         : 'bg-amber-400 text-zinc-950'
-                  }`}
+                    }`}
                 >
                   {pushStatus.permission === 'granted'
                     ? 'AKTIF DI PERANGKAT INI'
@@ -8685,11 +8750,10 @@ function NotificationCenterView({ manager, currentUser, onToast }) {
             </p>
           </div>
           <div
-            className={`p-3.5 rounded-2xl border space-y-1 ${
-              pushStatus.needsIOSHomeScreen
+            className={`p-3.5 rounded-2xl border space-y-1 ${pushStatus.needsIOSHomeScreen
                 ? 'bg-amber-500/15 border-amber-400 text-amber-100'
                 : 'bg-zinc-950/90 border-zinc-800 text-zinc-300'
-            }`}
+              }`}
           >
             <span className="font-extrabold text-amber-300 flex items-center gap-1.5">
               <Share className="w-3.5 h-3.5" />
@@ -8826,11 +8890,10 @@ function NotificationCenterView({ manager, currentUser, onToast }) {
                       manager.markNotificationAsRead(currentUser.id, n.id);
                     }
                   }}
-                  className={`p-4 rounded-2xl border cursor-pointer transition-all space-y-2 text-xs ${
-                    !n.isRead
+                  className={`p-4 rounded-2xl border cursor-pointer transition-all space-y-2 text-xs ${!n.isRead
                       ? 'border-amber-500/50 bg-indigo-950/25 hover:bg-indigo-950/40 shadow-md'
                       : 'border-zinc-800 bg-zinc-950/70 hover:border-zinc-700'
-                  }`}
+                    }`}
                 >
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <div className="flex items-center gap-2">
@@ -8844,9 +8907,8 @@ function NotificationCenterView({ manager, currentUser, onToast }) {
                         </span>
                       )}
                       <span
-                        className={`font-extrabold ${
-                          !n.isRead ? 'text-amber-300' : 'text-indigo-400'
-                        }`}
+                        className={`font-extrabold ${!n.isRead ? 'text-amber-300' : 'text-indigo-400'
+                          }`}
                       >
                         {n.subject}
                       </span>
@@ -9062,13 +9124,12 @@ app.post('/api/v1/auth/login', async (req, res) => {
         <div className="space-y-1">
           <div className="flex flex-wrap items-center gap-2">
             <span
-              className={`px-2.5 py-0.5 rounded-full text-[11px] font-extrabold ${
-                isCloudConnected
+              className={`px-2.5 py-0.5 rounded-full text-[11px] font-extrabold ${isCloudConnected
                   ? 'bg-emerald-500 text-zinc-950'
                   : manager.storageMode === 'CLOUD_ERROR'
                     ? 'bg-rose-500 text-white'
                     : 'bg-amber-400 text-zinc-950'
-              }`}
+                }`}
             >
               {isCloudConnected
                 ? `FIRESTORE CLOUD AKTIF (${firebaseProjectId})`
@@ -9159,20 +9220,20 @@ app.post('/api/v1/auth/login', async (req, res) => {
 
       {(firebaseConfigSource === 'NONE' ||
         firebaseConfigSource === 'RUNTIME_SESSION') && (
-        <div className="p-4 rounded-2xl bg-amber-500/15 border border-amber-500/40 text-amber-200 text-xs space-y-1">
-          <p className="font-extrabold flex items-center gap-1.5">
-            <AlertCircle className="w-4 h-4 shrink-0" />
-            {firebaseConfigSource === 'NONE'
-              ? 'Firebase Belum Terhubung (localStorage Sudah Dinonaktifkan Total)!'
-              : 'Firebase Terhubung untuk Sesi Ini Saja (Tanpa localStorage)!'}
-          </p>
-          <p className="text-zinc-300 leading-relaxed">
-            {firebaseConfigSource === 'NONE'
-              ? 'Tempelkan firebaseConfig project "yehezkielhub" Anda di kotak bawah untuk langsung terhubung, lalu klik "Salin Snippet DEFAULT_FIREBASE_CONFIG" dan tempelkan permanen ke bagian atas src/App.jsx.'
-              : 'Agar koneksi tetap aktif setelah halaman di-refresh atau dibuka di HP/Vercel, klik "Salin Snippet DEFAULT_FIREBASE_CONFIG" lalu tempelkan ke bagian atas file src/App.jsx dan jalankan git push.'}
-          </p>
-        </div>
-      )}
+          <div className="p-4 rounded-2xl bg-amber-500/15 border border-amber-500/40 text-amber-200 text-xs space-y-1">
+            <p className="font-extrabold flex items-center gap-1.5">
+              <AlertCircle className="w-4 h-4 shrink-0" />
+              {firebaseConfigSource === 'NONE'
+                ? 'Firebase Belum Terhubung (localStorage Sudah Dinonaktifkan Total)!'
+                : 'Firebase Terhubung untuk Sesi Ini Saja (Tanpa localStorage)!'}
+            </p>
+            <p className="text-zinc-300 leading-relaxed">
+              {firebaseConfigSource === 'NONE'
+                ? 'Tempelkan firebaseConfig project "yehezkielhub" Anda di kotak bawah untuk langsung terhubung, lalu klik "Salin Snippet DEFAULT_FIREBASE_CONFIG" dan tempelkan permanen ke bagian atas src/App.jsx.'
+                : 'Agar koneksi tetap aktif setelah halaman di-refresh atau dibuka di HP/Vercel, klik "Salin Snippet DEFAULT_FIREBASE_CONFIG" lalu tempelkan ke bagian atas file src/App.jsx dan jalankan git push.'}
+            </p>
+          </div>
+        )}
 
       <form
         onSubmit={handleSaveFirebaseConfig}
@@ -9230,11 +9291,10 @@ app.post('/api/v1/auth/login', async (req, res) => {
 
       {testAlert && (
         <div
-          className={`p-4 rounded-2xl border text-xs font-bold flex items-center justify-between ${
-            testAlert.ok
+          className={`p-4 rounded-2xl border text-xs font-bold flex items-center justify-between ${testAlert.ok
               ? 'bg-emerald-500/15 border-emerald-500/30 text-emerald-300'
               : 'bg-rose-500/15 border-rose-500/30 text-rose-300'
-          }`}
+            }`}
         >
           <span>{testAlert.message}</span>
           <button
@@ -9297,9 +9357,8 @@ app.post('/api/v1/auth/login', async (req, res) => {
               {item.count} Baris
             </p>
             <span
-              className={`text-[10px] font-semibold ${
-                isCloudConnected ? 'text-emerald-400' : 'text-amber-400'
-              }`}
+              className={`text-[10px] font-semibold ${isCloudConnected ? 'text-emerald-400' : 'text-amber-400'
+                }`}
             >
               {isCloudConnected ? 'Cloud Firestore' : 'Memori Sementara'}
             </span>
@@ -9391,11 +9450,10 @@ app.post('/api/v1/auth/login', async (req, res) => {
                         {log.endpoint}
                       </span>
                       <span
-                        className={`px-2 py-0.5 rounded-full text-[10px] font-extrabold ${
-                          isOk
+                        className={`px-2 py-0.5 rounded-full text-[10px] font-extrabold ${isOk
                             ? 'bg-emerald-500/20 text-emerald-300'
                             : 'bg-rose-500/20 text-rose-300'
-                        }`}
+                          }`}
                       >
                         {log.statusCode}
                       </span>
@@ -9575,26 +9633,50 @@ function YehezkielHubShell() {
     manager.pushService.registerServiceWorkerIfAvailable();
     document.title = 'YehezkielHub — Yehezkiel Ministry 1997';
 
+    // Memasang dan memperbarui favicon browser serta ikon layar utama iOS/PWA
     const applyFavicon = (href, type) => {
-      const existingIcons = document.querySelectorAll("link[rel*='icon']");
-      existingIcons.forEach((el) => el.parentNode?.removeChild(el));
-
-      const iconLink = document.createElement('link');
-      iconLink.rel = 'icon';
-      if (type) iconLink.type = type;
-      iconLink.href = href;
-      document.head.appendChild(iconLink);
-
-      const appleLink = document.createElement('link');
-      appleLink.rel = 'apple-touch-icon';
-      appleLink.href = href;
-      document.head.appendChild(appleLink);
+      try {
+        const iconLinks = [
+          { selector: 'link[rel="icon"]', rel: 'icon' },
+          { selector: 'link[rel="shortcut icon"]', rel: 'shortcut icon' },
+          { selector: 'link[rel="apple-touch-icon"]', rel: 'apple-touch-icon' }
+        ];
+        iconLinks.forEach(({ selector, rel }) => {
+          let linkEl = document.querySelector(selector);
+          if (!linkEl) {
+            linkEl = document.createElement('link');
+            linkEl.rel = rel;
+            document.head.appendChild(linkEl);
+          }
+          linkEl.href = href;
+          if (type && rel !== 'apple-touch-icon') {
+            linkEl.type = type;
+          }
+        });
+      } catch (err) {
+        console.warn('Gagal memperbarui favicon:', err);
+      }
     };
 
+    let faviconCanceled = false;
+    const probeFaviconAt = (idx) => {
+      if (faviconCanceled || idx >= LOGO_CANDIDATE_URLS.length) return;
+      const url = LOGO_CANDIDATE_URLS[idx];
+      const probeImg = new Image();
+      probeImg.onload = () => {
+        if (faviconCanceled) return;
+        const mimeType = url.toLowerCase().endsWith('.png')
+          ? 'image/png'
+          : 'image/jpeg';
+        applyFavicon(url, mimeType);
+      };
+      probeImg.onerror = () => {
+        probeFaviconAt(idx + 1);
+      };
+      probeImg.src = url;
+    };
     applyFavicon(DEFAULT_YEHEZKIEL_LOGO_URL, 'image/svg+xml');
-    const probeImg = new Image();
-    probeImg.onload = () => applyFavicon('/logo.jpg', 'image/jpeg');
-    probeImg.src = '/logo.jpg';
+    probeFaviconAt(0);
 
     let resetStyle = document.getElementById('yehezkielhub-layout-reset');
     if (!resetStyle) {
@@ -9623,6 +9705,10 @@ function YehezkielHubShell() {
       script.async = true;
       document.head.appendChild(script);
     }
+
+    return () => {
+      faviconCanceled = true;
+    };
   }, [manager]);
 
   useEffect(() => {
@@ -9838,16 +9924,14 @@ function YehezkielHubShell() {
   if (currentUser.status !== MEMBER_STATUS.APPROVED) {
     return (
       <div
-        className={`min-h-[100dvh] p-6 flex items-center justify-center ${
-          isDark ? 'bg-black text-white' : 'bg-[#f2f2f7] text-black'
-        }`}
+        className={`min-h-[100dvh] p-6 flex items-center justify-center ${isDark ? 'bg-black text-white' : 'bg-[#f2f2f7] text-black'
+          }`}
       >
         <div
-          className={`max-w-sm w-full rounded-3xl p-7 border shadow-2xl space-y-4 text-center ${
-            isDark
+          className={`max-w-sm w-full rounded-3xl p-7 border shadow-2xl space-y-4 text-center ${isDark
               ? 'bg-[#1c1c1e] border-white/10'
               : 'bg-white border-zinc-200'
-          }`}
+            }`}
         >
           <div className="w-16 h-16 rounded-2xl bg-amber-500/15 border border-amber-500/30 flex items-center justify-center mx-auto">
             <Clock className="w-8 h-8 text-amber-400" />
@@ -9863,9 +9947,8 @@ function YehezkielHubShell() {
           </p>
           <button
             onClick={() => manager.authService.logout()}
-            className={`k-touchable w-full py-3 font-extrabold text-xs ${
-              isIos ? 'rounded-2xl' : 'rounded-full'
-            } bg-indigo-600 text-white`}
+            className={`k-touchable w-full py-3 font-extrabold text-xs ${isIos ? 'rounded-2xl' : 'rounded-full'
+              } bg-indigo-600 text-white`}
           >
             Keluar ke Menu Login
           </button>
@@ -9938,22 +10021,19 @@ function YehezkielHubShell() {
 
   return (
     <div
-      className={`min-h-[100dvh] w-full flex items-center justify-center transition-colors ${
-        isPhoneFrameDesktop
+      className={`min-h-[100dvh] w-full flex items-center justify-center transition-colors ${isPhoneFrameDesktop
           ? isDark
             ? 'md:bg-[#0c0c0f] md:py-4 md:px-4'
             : 'md:bg-zinc-300/70 md:py-4 md:px-4'
           : ''
-      }`}
+        }`}
     >
       <div
-        className={`relative w-full flex flex-col overflow-hidden k-app-canvas transition-all duration-300 ${
-          isPhoneFrameDesktop
-            ? `konsta-phone-frame h-[100dvh] md:w-[430px] md:h-[min(900px,calc(100dvh-2rem))] md:rounded-[42px] md:shadow-[0_24px_80px_rgba(0,0,0,0.65)] md:border-[3px] ${
-                isDark ? 'md:border-zinc-700/70' : 'md:border-zinc-900/20'
-              }`
+        className={`relative w-full flex flex-col overflow-hidden k-app-canvas transition-all duration-300 ${isPhoneFrameDesktop
+            ? `konsta-phone-frame h-[100dvh] md:w-[430px] md:h-[min(900px,calc(100dvh-2rem))] md:rounded-[42px] md:shadow-[0_24px_80px_rgba(0,0,0,0.65)] md:border-[3px] ${isDark ? 'md:border-zinc-700/70' : 'md:border-zinc-900/20'
+            }`
             : 'h-[100dvh] max-w-full'
-        }`}
+          }`}
       >
         <KonstaNavbar
           title={currentTitleObj.title}
@@ -9965,9 +10045,8 @@ function YehezkielHubShell() {
               <button
                 type="button"
                 onClick={() => handleNavigate('dashboard')}
-                className={`k-touchable w-8 h-8 rounded-full flex items-center justify-center ${
-                  isDark ? 'bg-white/10 text-white' : 'bg-black/5 text-black'
-                }`}
+                className={`k-touchable w-8 h-8 rounded-full flex items-center justify-center ${isDark ? 'bg-white/10 text-white' : 'bg-black/5 text-black'
+                  }`}
                 aria-label="Kembali ke Beranda"
               >
                 <ChevronLeft className="w-5 h-5" />
@@ -9986,9 +10065,8 @@ function YehezkielHubShell() {
                     ? 'Perluas ke Mode Lebar'
                     : 'Tampilan Bingkai HP'
                 }
-                className={`hidden md:flex k-touchable w-8 h-8 rounded-full items-center justify-center ${
-                  isDark ? 'bg-white/10 text-zinc-200' : 'bg-black/5 text-zinc-700'
-                }`}
+                className={`hidden md:flex k-touchable w-8 h-8 rounded-full items-center justify-center ${isDark ? 'bg-white/10 text-zinc-200' : 'bg-black/5 text-zinc-700'
+                  }`}
               >
                 {isPhoneFrameDesktop ? (
                   <Maximize2 className="w-4 h-4" />
@@ -10000,11 +10078,10 @@ function YehezkielHubShell() {
                 type="button"
                 onClick={() => setMode(isDark ? 'light' : 'dark')}
                 title="Ganti Dark / Light Mode"
-                className={`k-touchable w-8 h-8 rounded-full flex items-center justify-center ${
-                  isDark
+                className={`k-touchable w-8 h-8 rounded-full flex items-center justify-center ${isDark
                     ? 'bg-white/10 text-amber-300'
                     : 'bg-black/5 text-indigo-600'
-                }`}
+                  }`}
               >
                 {isDark ? (
                   <Sun className="w-4 h-4" />
@@ -10015,9 +10092,8 @@ function YehezkielHubShell() {
               <button
                 type="button"
                 onClick={() => handleNavigate('notifications')}
-                className={`k-touchable relative w-8 h-8 rounded-full flex items-center justify-center ${
-                  isDark ? 'bg-white/10 text-white' : 'bg-black/5 text-black'
-                }`}
+                className={`k-touchable relative w-8 h-8 rounded-full flex items-center justify-center ${isDark ? 'bg-white/10 text-white' : 'bg-black/5 text-black'
+                  }`}
                 aria-label="Notifikasi"
               >
                 <Bell className="w-4 h-4" />
@@ -10032,9 +10108,8 @@ function YehezkielHubShell() {
         />
 
         <main
-          className={`flex-1 overflow-y-auto overflow-x-hidden k-scroll-area px-3.5 sm:px-5 pt-3.5 ${
-            isIos ? 'pb-28' : 'pb-6'
-          }`}
+          className={`flex-1 overflow-y-auto overflow-x-hidden k-scroll-area px-3.5 sm:px-5 pt-3.5 ${isIos ? 'pb-28' : 'pb-6'
+            }`}
         >
           <div
             className={`${isPhoneFrameDesktop ? 'w-full' : 'max-w-5xl mx-auto'} w-full`}
@@ -10057,8 +10132,7 @@ function YehezkielHubShell() {
                 currentUser={currentUser}
                 onEventSaved={(ev, modeVal) =>
                   showToast(
-                    `Acara "${ev.title}" (${ev.getDynamicStatus()}) berhasil ${
-                      modeVal === 'CREATED' ? 'ditambahkan' : 'diperbarui'
+                    `Acara "${ev.title}" (${ev.getDynamicStatus()}) berhasil ${modeVal === 'CREATED' ? 'ditambahkan' : 'diperbarui'
                     }!`
                   )
                 }
@@ -10177,9 +10251,8 @@ function YehezkielHubShell() {
           subtitle={`${currentUser.fullName} • ${currentUser.registrationNumber}`}
         >
           <div
-            className={`p-3.5 rounded-2xl flex items-center gap-3 ${
-              isDark ? 'bg-[#2c2c2e]' : 'bg-white'
-            }`}
+            className={`p-3.5 rounded-2xl flex items-center gap-3 ${isDark ? 'bg-[#2c2c2e]' : 'bg-white'
+              }`}
           >
             <BrandLogo sizeClass="w-12 h-12 !rounded-2xl" />
             <div className="min-w-0 flex-1">
@@ -10187,9 +10260,8 @@ function YehezkielHubShell() {
                 {currentUser.fullName}
               </p>
               <p
-                className={`text-[11px] truncate ${
-                  isDark ? 'text-zinc-400' : 'text-zinc-500'
-                }`}
+                className={`text-[11px] truncate ${isDark ? 'text-zinc-400' : 'text-zinc-500'
+                  }`}
               >
                 {currentUser.getRoleBadgeInfo().label} • @{currentUser.username}
               </p>
@@ -10285,15 +10357,13 @@ function YehezkielHubShell() {
 
           <KonstaBlockTitle>Tampilan Konsta UI (PWA)</KonstaBlockTitle>
           <div
-            className={`p-3 rounded-2xl space-y-2.5 ${
-              isDark ? 'bg-[#2c2c2e]' : 'bg-white'
-            }`}
+            className={`p-3 rounded-2xl space-y-2.5 ${isDark ? 'bg-[#2c2c2e]' : 'bg-white'
+              }`}
           >
             <div>
               <span
-                className={`block text-[10px] font-bold uppercase mb-1 ${
-                  isDark ? 'text-zinc-400' : 'text-zinc-500'
-                }`}
+                className={`block text-[10px] font-bold uppercase mb-1 ${isDark ? 'text-zinc-400' : 'text-zinc-500'
+                  }`}
               >
                 Gaya Sistem Operasi
               </span>
@@ -10308,9 +10378,8 @@ function YehezkielHubShell() {
             </div>
             <div>
               <span
-                className={`block text-[10px] font-bold uppercase mb-1 ${
-                  isDark ? 'text-zinc-400' : 'text-zinc-500'
-                }`}
+                className={`block text-[10px] font-bold uppercase mb-1 ${isDark ? 'text-zinc-400' : 'text-zinc-500'
+                  }`}
               >
                 Mode Warna
               </span>
@@ -10325,9 +10394,8 @@ function YehezkielHubShell() {
             </div>
             <div className="hidden md:block">
               <span
-                className={`block text-[10px] font-bold uppercase mb-1 ${
-                  isDark ? 'text-zinc-400' : 'text-zinc-500'
-                }`}
+                className={`block text-[10px] font-bold uppercase mb-1 ${isDark ? 'text-zinc-400' : 'text-zinc-500'
+                  }`}
               >
                 Ukuran Layar Desktop
               </span>
